@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageFont
-from . import config, editar
+from . import config, editar, vestuario
 
 FPS=24
 W,H=720,1280
@@ -111,14 +111,14 @@ def cues(audio,texto,carpeta):
         return json.loads(out.read_text())['mouthCues']
     except Exception:return []
 
-def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None):
+def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
     audio=Path(carpeta)/'voz.wav'
     if audio_prueba:shutil.copyfile(audio_prueba,audio)
     else:voz(texto,audio,indice,emocion)
     normal=Path(carpeta)/'normal.wav';ff('-i',audio,'-ac','1','-ar','24000','-c:a','pcm_s16le',normal)
     root=Path(os.environ.get('SADTALKER_DIR',str(Path.home()/'SadTalker'))).expanduser().resolve()
     python=Path(os.environ.get('SADTALKER_PYTHON',str(root/'.venv/bin/python'))).expanduser().resolve()
-    foto=Path(__file__).parent/'assets'/'realistas'/f'{ARCHIVOS[indice%4]}.png'
+    foto=vestuario.retrato(indice, fecha)
     if not foto.is_file(): raise RuntimeError(f'Falta retrato realista: {foto.name}')
     if not python.is_file() or not (root/'inference.py').is_file(): raise RuntimeError('SadTalker no instalado; ejecutar scripts/setup_sadtalker.sh')
     with tempfile.TemporaryDirectory(prefix='sad-',dir=carpeta) as result:
@@ -129,10 +129,12 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None):
         if len(videos)!=1: raise RuntimeError('SadTalker no produjo un video final inequívoco')
         ff('-i',videos[0],'-i',normal,'-map','0:v:0','-map','1:a:0','-vf',f'scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps={FPS},setsar=1,format=yuv420p','-c:v','libx264','-threads','2','-preset','veryfast','-c:a','aac','-ar','48000','-ac','2','-shortest',destino)
 
-def combinar(original,g,salida,indice=0,audio_prueba=None):
+def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None):
+    fecha = fecha or vestuario.hoy()
+    print(f"[avatar] {fecha}: {vestuario.retrato(indice, fecha).name}", flush=True)
     with tempfile.TemporaryDirectory(prefix='avatar-') as tmp:
         tmp=Path(tmp); intro,medio,final,parte1,parte2=[tmp/x for x in ('intro.mp4','medio.mp4','final.mp4','p1.mp4','p2.mp4')]
-        for k,p in [('intro',intro),('medio',medio),('opinion',final)]:render(g[k],g['emocion'],p,tmp,indice,audio_prueba)
+        for k,p in [('intro',intro),('medio',medio),('opinion',final)]:render(g[k],g['emocion'],p,tmp,indice,audio_prueba,fecha)
         dur=editar.duracion(original); mitad=dur*.5
         for inicio,largo,p in [(0,mitad,parte1),(mitad,dur-mitad,parte2)]:
             ff('-ss',inicio,'-i',original,'-t',largo,'-vf',f'scale={W}:{H},fps={FPS},setsar=1,format=yuv420p','-c:v','libx264','-threads','2','-preset','veryfast','-crf','23','-c:a','aac','-ar','48000','-ac','2',p)

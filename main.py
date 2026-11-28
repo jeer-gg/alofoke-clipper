@@ -169,10 +169,10 @@ class Bot:
             if not self.cola:
                 return
             clip = self.cola[0]
-            if config.AVATAR_ACTIVO and not (clip.get("avatar") or clip.get("avatar_pendiente")):
+            if config.AVATAR_ACTIVO and not clip.get("avatar_pendiente"):
                 self.cola.pop(0)
                 cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
-                print("[avatar] descartado clip anterior sin comentario")
+                print("[avatar] descartado clip anterior sin fuente para render diario")
                 continue
             ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \
                 cola.bajar_video(clip["nombre"] + ".mp4", COLA_DIR)
@@ -195,14 +195,15 @@ class Bot:
                         if os.path.exists(ruta_base): os.remove(ruta_base)
                         print("[avatar] sin comentario sustancial; omitido")
                         continue
-                    avatar.combinar(ruta_base, guion, ruta_render, indice)
+                    fecha_vestuario = ahora().date()
+                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario)
                     ruta = ruta_render
                 except Exception as e:
                     print(f"[avatar] no se publicó: {e}")
                     datos["reintentar_desde"] = time.time() + 10 * 60
                     self._guardar_estado()
                     continue
-                if not self.puede_publicar(pagina):
+                if ahora().date() != fecha_vestuario or not self.puede_publicar(pagina):
                     if os.path.exists(ruta_render): os.remove(ruta_render)
                     continue
             etiqueta = "\nComentario de avatar IA." if config.AVATAR_ACTIVO and clip.get("avatar_pendiente") else ""
