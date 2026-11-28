@@ -1,0 +1,60 @@
+name: Instalar actualización del bot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'alofoke-clipper-sadtalker.zip'
+permissions:
+  contents: write
+concurrency:
+  group: instalar-bot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  instalar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir y validar
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib, stat, ast
+          root = pathlib.Path.cwd()
+          allowed = {'main.py','demo_avatar.py','AVATAR.md','SADTALKER.md','README.md','requirements.txt'}
+          with zipfile.ZipFile('alofoke-clipper-sadtalker.zip') as z:
+              files = []
+              for item in z.infolist():
+                  p = pathlib.PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or stat.S_ISLNK(item.external_attr >> 16):
+                      raise ValueError('Ruta insegura')
+                  if item.is_dir(): continue
+                  if not (str(p) in allowed or p.parts[0] in {'clipper','scripts'}):
+                      raise ValueError(f'Archivo inesperado: {p}')
+                  dest = root.joinpath(*p.parts)
+                  if not dest.resolve().is_relative_to(root): raise ValueError('Ruta fuera del repo')
+                  data = z.read(item)
+                  if p.suffix == '.py': ast.parse(data, filename=str(p))
+                  files.append((dest,data))
+              for dest,data in files:
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(data)
+          PY
+      - name: Guardar actualización en la rama
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- main.py demo_avatar.py AVATAR.md SADTALKER.md README.md requirements.txt clipper scripts
+          if ! git diff --cached --quiet; then
+            git commit -m 'Instalar actualización SadTalker'
+            git push origin HEAD
+          fi
+      - name: Instalar Python para SadTalker
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+      - name: Instalar dependencias y modelos (prueba)
+        run: bash scripts/setup_sadtalker.sh
+      - name: Verificar retratos necesarios
+        run: |
+          for nombre in nico luna marco mia; do
+            test -s "clipper/assets/realistas/$nombre.png" || { echo "Falta retrato: $nombre.png"; exit 1; }
+          done
