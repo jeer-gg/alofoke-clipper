@@ -6,8 +6,6 @@ Mientras graba, procesa cada pedazo terminado:
 Al final del turno, los pedazos que no alcanzó a procesar se le entregan al siguiente turno,
 que ya está en fila. Así no hay huecos en la grabación."""
 import glob
-import hashlib
-import uuid
 import json
 import os
 import shutil
@@ -16,7 +14,7 @@ import time
 import traceback
 from datetime import datetime
 
-from clipper import analisis, captura, cola, config, editar, elegir, publicar, reparto, aprendizaje
+from clipper import horario, avatar, analisis, captura, cola, config, editar, elegir, publicar
 
 TRABAJO = "trabajo"
 SEG_DIR = os.path.join(TRABAJO, "segmentos")
@@ -43,7 +41,6 @@ class Bot:
         self.estado.pop("publicaciones", None)  # formato viejo (una sola página)
         self.producidos = 0
         self.sin_clips_seguidos = 0
-        self.segundos_sin_clips = 0.0
         self.cola_previa = None  # últimos segundos del pedazo anterior
 
     # ---------- producción ----------
@@ -67,33 +64,11 @@ class Bot:
         except subprocess.CalledProcessError:
             self.cola_previa = None
 
-    def _registrar_segmento(self, segundos, nuevos):
-        if nuevos:
-            self.sin_clips_seguidos = 0
-            self.segundos_sin_clips = 0.0
-            return
-        self.sin_clips_seguidos += 1
-        self.segundos_sin_clips += segundos
-        print(f"[main] sin clips aptos: {self.sin_clips_seguidos} fragmentos, "
-              f"{self.segundos_sin_clips / 60:.1f} min de contenido analizado")
-        if self.sin_clips_seguidos >= 3:
-            publicar.telegram(
-                f"Bot Alofoke: {self.sin_clips_seguidos} fragmentos consecutivos "
-                f"({self.segundos_sin_clips / 60:.1f} minutos de contenido analizado) "
-                f"sin clips aptos de {config.PUNTAJE_MINIMO}/10 o mas. "
-                "Revisa los motivos de descarte en Actions.",
-                clave="sin_clips", cada_min=30)
-
     def procesar_segmento(self, original):
-        dur_original = editar.duracion(original)
-        if dur_original < 60:
-            print("[main] fragmento demasiado corto; no analizado")
+        if editar.duracion(original) < 60:
             return
-        if config.FUENTE == "drive":  # cada grabación es independiente: sin solape
-            video, solape = original, 0.0
-        else:
-            video, solape = self._unir_con_previa(original)
-            self._guardar_cola_previa(original)
+        video, solape = self._unir_con_previa(original)
+        self._guardar_cola_previa(original)
         dur = editar.duracion(video)
         wav = video.replace(".ts", ".wav")
         wav_voz = video.replace(".ts", "_voz.wav")
@@ -101,47 +76,29 @@ class Bot:
             captura.extraer_audio(video, wav, wav_voz)
             segmentos = analisis.transcribir(wav_voz)
             if not segmentos:
-                print("[main] sin conversaciones transcritas")
-                self._registrar_segmento(dur_original, 0)
                 return
             z = analisis.energia_por_segundo(wav)
             elegidos = elegir.elegir(segmentos, z, analisis.picos(z), dur)
             # Un clip que termina dentro del solape ya lo vio la hora anterior.
-            antes = len(elegidos)
             elegidos = [c for c in elegidos if c["fin"] > solape + 5]
-            print(f"[main] descartados por solape previo: {antes-len(elegidos)}")
             ancho, alto = editar.tamano_video(video)
             sello = int(time.time())
             nuevos = 0
             for i, clip in enumerate(elegidos):
-                if not clip.get("revision_manual") and clip["puntaje"] < config.PUNTAJE_MINIMO:
-                    print(f"[main] descartado por puntaje: {clip['puntaje']}")
+                if clip["puntaje"] < config.PUNTAJE_MINIMO:
                     continue
-                nombre = f"clip-{sello}-{uuid.uuid4().hex[:10]}"
-                clip.update({"nombre": nombre, "huella": reparto.huella(" ".join(
-                    w["texto"] for seg in segmentos for w in seg.get("palabras", [])
-                    if clip["inicio"] <= w["inicio"] < clip["fin"]))})
-                if not clip.get("revision_manual") and any(reparto.duplicado(clip, c)
-                        for c in self.cola + self.estado.get("historial_clips", [])):
-                    print("[main] descartado por duplicado en cola o historial")
-                    continue
+                nombre = f"clip-{sello}-{i}"
                 salida = os.path.join(TRABAJO, nombre + ".mp4")
                 try:
                     editar.editar(video, clip, segmentos, salida, ancho, alto)
-                    clip["duracion_real"] = editar.duracion(salida)
-                    clip["formato"] = "vertical" if editar.tamano_video(salida) == (1080, 1920) else "cuadrado"
-                    if clip["duracion_real"] < config.CLIP_MIN_SEG * 0.7:
+                    if config.AVATAR_ACTIVO:
+                        clip["transcripcion"] = "\n".join(s["texto"] for s in segmentos if s["fin"] > clip["inicio"] and s["inicio"] < clip["fin"])
+                        clip["avatar_pendiente"] = True
+                    if editar.duracion(salida) < config.CLIP_MIN_SEG * 0.7:
                         raise RuntimeError("el clip salió demasiado corto")
                 except Exception as e:
                     print(f"[main] no se pudo editar {nombre}: {e}")
                     continue
-                if clip.get("revision_manual"):
-                    if config.ENVIAR_TODOS_TELEGRAM or config.MODO_PRUEBA:
-                        publicar.telegram("[REVISIÓN MANUAL] " + descripcion(clip), salida)
-                    os.remove(salida)
-                    continue
-                with open(salida, "rb") as f:
-                    clip["sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
                 clip.update({"nombre": nombre, "creado": sello})
                 meta = os.path.join(TRABAJO, nombre + ".json")
                 with open(meta, "w") as f:
@@ -156,7 +113,11 @@ class Bot:
                 nuevos += 1
                 if config.ENVIAR_TODOS_TELEGRAM:
                     publicar.telegram(f"[{clip['puntaje']}/10] {descripcion(clip)}", salida)
-            self._registrar_segmento(dur_original, nuevos)
+            self.sin_clips_seguidos = 0 if nuevos else self.sin_clips_seguidos + 1
+            if self.sin_clips_seguidos >= 3:
+                publicar.telegram("Bot Alofoke: van 3 horas seguidas sin clips buenos. Revisa los "
+                                  "registros en Actions por si la IA o la transcripción fallan.",
+                                  clave="sin_clips", cada_min=180)
             self.podar_cola()
         finally:
             for f in (wav, wav_voz, video if video != original else None):
@@ -166,13 +127,10 @@ class Bot:
     def podar_cola(self):
         """Bota lo viejo y deja solo los MAX_COLA mejores."""
         limite = time.time() - config.MAX_EDAD_HORAS * 3600
-        historial = self.estado.get("historial_clips", [])
-        vivos = [c for c in self.cola if c["creado"] >= limite
-                 and c["puntaje"] >= config.PUNTAJE_MINIMO and not c.get("revision_manual")
-                 and not any(reparto.duplicado(c, h) for h in historial)]
+        vivos = [c for c in self.cola if c["creado"] >= limite]
         vivos.sort(key=lambda c: (-c["puntaje"], -c["creado"]))
         quedan, sobran = vivos[: config.MAX_COLA], vivos[config.MAX_COLA:]
-        sobran += [c for c in self.cola if c not in vivos]
+        sobran += [c for c in self.cola if c["creado"] < limite]
         for c in sobran:
             cola.borrar(c["nombre"] + ".mp4", c["nombre"] + ".json")
             if c.get("ruta") and os.path.exists(c["ruta"]):
@@ -184,22 +142,17 @@ class Bot:
         return self.estado.setdefault("paginas", {}).setdefault(pid, {"publicaciones": []})
 
     def puede_publicar(self, pagina):
-        """Máximo de 17 en 24 h y un clip por ventana local."""
+        """Una publicación por franja y página, en hora dominicana."""
         t = time.time()
         p = self._pagina(pagina["id"])
-        p["publicaciones"] = [x for x in p["publicaciones"] if t - x < 86400]
+        p["publicaciones"] = [x for x in p["publicaciones"] if t - x < 172800]
         if t < p.get("reintentar_desde", 0):
             return False
-        indice = next((i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"]), -1)
-        slot = reparto.turno(ahora(), indice, len(config.FB_PAGINAS))
-        if not slot or p.get("ultimo_turno") == slot:
-            return False
-        if len(p["publicaciones"]) >= config.MAX_POR_DIA:
-            return False
-        return t - max(p["publicaciones"], default=0) >= config.MIN_ENTRE_POSTS * 60
+        indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
+        return config.MAX_POR_DIA > 0 and horario.disponible(ahora(), p["publicaciones"], config.MAX_POR_DIA, indice)
 
     def total_24h(self):
-        return sum(len(self._pagina(pg["id"])["publicaciones"]) for pg in config.FB_PAGINAS)
+        return sum(sum(time.time() - x < 86400 for x in self._pagina(pg["id"])["publicaciones"]) for pg in config.FB_PAGINAS)
 
     def _guardar_estado(self):
         try:
@@ -215,59 +168,51 @@ class Bot:
             self.podar_cola()
             if not self.cola:
                 return
-            ajustes, _ = aprendizaje.perfil(self.estado, pagina["id"])
-            self.cola.sort(key=lambda c: (-aprendizaje.prioridad(c, ajustes), -c["creado"]))
             clip = self.cola[0]
+            if config.AVATAR_ACTIVO and not (clip.get("avatar") or clip.get("avatar_pendiente")):
+                self.cola.pop(0)
+                cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                print("[avatar] descartado clip anterior sin comentario")
+                continue
             ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \
                 cola.bajar_video(clip["nombre"] + ".mp4", COLA_DIR)
             if not ruta:
                 self.cola.pop(0)
                 continue
-            try:
-                if editar.tamano_video(ruta) not in ((1080, 1080), (1080, 1920)) or editar.duracion(ruta) < config.CLIP_MIN_SEG * 0.7 or editar._congelamiento_inicial(ruta):
-                    raise RuntimeError("inicio congelado o clip corto en cola")
-            except Exception as e:
-                print(f"[main] descarto clip de cola no validado: {clip['nombre']}: {e}")
-                self.cola.pop(0)
-                cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
-                if os.path.exists(ruta):
-                    os.remove(ruta)
+            if not self.puede_publicar(pagina):
                 continue
             datos = self._pagina(pagina["id"])
             nombre = pagina["nombre"]
+            ruta_base = ruta
+            if config.AVATAR_ACTIVO and clip.get("avatar_pendiente"):
+                indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
+                ruta_render = os.path.join(TRABAJO, clip["nombre"] + "-avatar-final.mp4")
+                try:
+                    guion = avatar.guion(clip, video=ruta_base, indice=indice)
+                    if not guion:
+                        self.cola.pop(0)
+                        cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                        if os.path.exists(ruta_base): os.remove(ruta_base)
+                        print("[avatar] sin comentario sustancial; omitido")
+                        continue
+                    avatar.combinar(ruta_base, guion, ruta_render, indice)
+                    ruta = ruta_render
+                except Exception as e:
+                    print(f"[avatar] no se publicó: {e}")
+                    datos["reintentar_desde"] = time.time() + 10 * 60
+                    self._guardar_estado()
+                    continue
+                if not self.puede_publicar(pagina):
+                    if os.path.exists(ruta_render): os.remove(ruta_render)
+                    continue
+            etiqueta = "\nComentario de avatar IA." if config.AVATAR_ACTIVO and clip.get("avatar_pendiente") else ""
+            intento_ts = time.time()
             try:
                 if config.MODO_PRUEBA:
-                    print("[main] prueba: no se publica ni consume el turno")
-                    return
-                # Reserva persistente antes de enviar: ante un resultado ambiguo no duplicar.
-                indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
-                slot = reparto.turno(ahora(), indice, len(config.FB_PAGINAS))
-                if not slot or not self.puede_publicar(pagina):
-                    continue
-                historial = self.estado.setdefault("historial_clips", [])
-                reserva = {k: clip[k] for k in ("nombre", "huella", "sha256") if k in clip}
-                reserva.update({"pagina": pagina["id"], "fecha": time.time()})
-                aprendizaje.registrar(self.estado, reserva, clip)
-                historial.append(reserva)
-                datos["ultimo_turno"] = slot
-                datos["publicaciones"].append(time.time())
-                try:
-                    cola.guardar_estado(self.estado, COLA_DIR)
-                except Exception:
-                    historial.pop()
-                    datos["publicaciones"].pop()
-                    datos.pop("ultimo_turno", None)
-                    print("[main] sin persistencia de reserva; no publico")
-                    return
-                import tempfile
-                with tempfile.TemporaryDirectory() as tmp_marca:
-                    marcado = os.path.join(tmp_marca, "reel.mp4")
-                    editar.marcar_pagina(ruta, marcado, nombre)
-                    vid = publicar.reel(marcado, descripcion(clip), pagina["id"], pagina["token"])
-                reserva["video_id"] = vid
-                self._guardar_estado()
-                estado_fb = publicar.estado_reel(vid, pagina["token"])
-                reserva["estado_fb"] = estado_fb
+                    vid, estado_fb = "prueba", "ready"
+                else:
+                    vid = publicar.reel(ruta, descripcion(clip) + etiqueta, pagina["id"], pagina["token"])
+                    estado_fb = publicar.estado_reel(vid, pagina["token"])
             except publicar.ErrorFacebook as e:
                 print(f"[main] error al publicar en {nombre}:", e)
                 if e.token_malo:
@@ -290,23 +235,23 @@ class Bot:
             except Exception as e:  # red caída, etc.
                 print(f"[main] fallo de red publicando en {nombre}:", e)
                 datos["reintentar_desde"] = time.time() + 10 * 60
-                self._guardar_estado()
                 continue
 
+            datos["publicaciones"].append(intento_ts)
             self.cola.pop(0)
-            cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
             self._guardar_estado()
-            n = len(datos["publicaciones"])
+            cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+            n = sum(datetime.fromtimestamp(x, config.ZONA).date() == ahora().date() for x in datos["publicaciones"])
             if estado_fb == "error":
                 publicar.telegram(f"Bot Alofoke: Facebook rechazó el Reel '{clip['titulo']}' en {nombre} "
                                   f"al procesarlo (video {vid}). Sigo con el siguiente.",
                                   clave=f"rechazo_{pagina['id']}", cada_min=30)
-            aviso = (f"Facebook ({estado_fb}) en {nombre} ({n}/{config.MAX_POR_DIA} en 24 h, "
+            aviso = (f"Publicado en {nombre} ({n}/{config.MAX_POR_DIA} hoy, "
                      f"puntaje {clip['puntaje']}): {clip['titulo']} [{vid}]")
             print("[main]", aviso)
             publicar.telegram(aviso, None if config.ENVIAR_TODOS_TELEGRAM else ruta)
-            if os.path.exists(ruta):
-                os.remove(ruta)
+            for archivo in {ruta, ruta_base}:
+                if os.path.exists(archivo): os.remove(archivo)
 
     # ---------- ciclo ----------
     def correr(self):
@@ -321,18 +266,9 @@ class Bot:
         if recibidos:
             print(f"[main] recibí {len(recibidos)} pedazos del turno anterior")
 
-        if config.FUENTE == "drive":
-            from clipper.fuente_drive import FuenteDrive
-            vistos = self.estado.setdefault("drive_vistos", [])
-            grabador = FuenteDrive(SEG_DIR, fin, vistos,
-                                   avisar=lambda t: publicar.telegram(t, clave="drive", cada_min=60))
-            print("[main] fuente: carpeta de Google Drive")
-        else:
-            grabador = captura.GrabadorContinuo(
-                SEG_DIR, fin, avisar=lambda t: publicar.telegram(t, clave="directo_caido", cada_min=60))
-            print("[main] fuente: directo de YouTube")
+        grabador = captura.GrabadorContinuo(
+            SEG_DIR, fin, avisar=lambda t: publicar.telegram(t, clave="directo_caido", cada_min=60))
         grabador.iniciar()
-        completos = getattr(grabador, "archivos_completos", False)
         hechos = set()
         tiempo_proceso = 0.0  # cuánto tardó el último pedazo
         while True:
@@ -340,8 +276,7 @@ class Bot:
                 archivos = sorted(glob.glob(os.path.join(SEG_DIR, "seg_*.ts")))
                 grabando = grabador.vivo()
                 # El último pedazo se sigue grabando; solo se procesan los cerrados.
-                listos = [a for a in (archivos[:-1] if grabando and not completos else archivos)
-                          if a not in hechos]
+                listos = [a for a in (archivos[:-1] if grabando else archivos) if a not in hechos]
 
                 if not grabando:
                     # Se acabó el turno: lo que falte, al siguiente turno.
@@ -372,13 +307,10 @@ class Bot:
                     hechos.add(a)
                     if os.path.exists(a):
                         os.remove(a)
-                    self._guardar_estado()
                 else:
                     time.sleep(20)
 
                 self.intentar_publicar()
-                if not config.MODO_PRUEBA and aprendizaje.actualizar(self.estado, config.FB_PAGINAS):
-                    self._guardar_estado()
             except Exception as e:  # nada debe tumbar el turno
                 print("[main] error inesperado:", e)
                 traceback.print_exc()
@@ -392,7 +324,7 @@ class Bot:
         resumen = (f"Turno terminado: {self.producidos} clips nuevos, {len(self.cola)} en cola, "
                    f"{self.total_24h()} publicados en 24 h entre {len(config.FB_PAGINAS)} páginas.")
         print("[main]", resumen)
-        publicar.telegram("Bot Alofoke: " + resumen + "\n" + aprendizaje.resumen(self.estado, config.FB_PAGINAS))
+        publicar.telegram("Bot Alofoke: " + resumen)
 
 
 if __name__ == "__main__":

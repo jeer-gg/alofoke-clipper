@@ -11,7 +11,7 @@ El bot graba **todo** el directo, sin pausas, y lo convierte en Reels sin parar:
 Todo esto ocurre mientras el bot sigue grabando. Pueden salir cientos de clips al día.
 
 ## Cuántos se publican
-**Meta solo permite 30 Reels por API cada 24 horas por página.** El bot publica las 30 permitidas en cada página que le conectes (2 páginas = 60 al día), cada 25 minutos como mínimo, entre las 7 a.m. y la medianoche. Siempre publica los de mayor puntaje y descarta los clips de más de 10 horas.
+**El bot publica como máximo 3 Reels por día local por página**, en ventanas distintas según el orden de FB_PAGINAS. Siempre publica los de mayor puntaje y descarta los clips de más de 10 horas.
 
 Para aprovechar el resto de clips:
 - Crea la variable `ENVIAR_TODOS_TELEGRAM` con valor `1`. El bot te enviará **todos** los clips por Telegram para que los subas a mano a TikTok, Instagram o X, donde Alofoke también permite monetizarlos.
@@ -21,16 +21,6 @@ Para aprovechar el resto de clips:
 
 ## Cómo graba 24/7 con GitHub gratis
 Cada turno graba 4 horas. Cada 2 horas se lanza uno nuevo, que espera en fila y arranca justo cuando termina el anterior. Las horas que un turno no alcanzó a procesar se las entrega al siguiente, así que no se pierde nada del directo; entre turno y turno solo hay unos minutos de cambio. La cola de clips también pasa de un turno al siguiente.
-
-## Fuente de video: tus grabaciones en Google Drive
-Si creas la variable `DRIVE_CARPETA` con el enlace de una carpeta de Google Drive, el bot deja de grabar YouTube y usa los videos que subas ahí:
-
-1. En la app de Google Drive crea una carpeta (por ejemplo, "Clips Alofoke").
-2. Compártela: **Compartir → Acceso general → Cualquier persona con el enlace (Lector)** y copia el enlace.
-3. En GitHub crea la variable `DRIVE_CARPETA` con ese enlace.
-4. Graba el directo con la grabación de pantalla del iPhone (YouTube a pantalla completa, teléfono de lado, con No molestar activado) y sube cada grabación a la carpeta.
-
-El bot revisa la carpeta cada 3 minutos, procesa cada video nuevo una sola vez y publica los clips como siempre. Borra de vez en cuando las grabaciones viejas: el bot solo lee hasta 50 archivos por carpeta.
 
 ## Instalación
 
@@ -59,7 +49,7 @@ Pega esto en el secreto, cambiando los nombres, IDs y tokens. Cada token es el t
  {"nombre": "Pagina 2", "id": "ID_DE_LA_PAGINA_2", "token": "TOKEN_DE_LA_PAGINA_2"}]
 ```
 
-Cada página tiene su propio límite de 30 Reels en 24 horas: con 2 páginas son 60 al día. El bot reparte los mejores clips entre ellas y nunca sube el mismo clip a las dos. Puedes agregar más páginas en la misma lista.
+Cada página tiene su propio límite de 3 Reels por día local: con 2 páginas son hasta 6 al día. El bot reparte los mejores clips entre ellas y nunca sube el mismo clip a las dos. Puedes agregar más páginas en la misma lista.
 
 **Importante:** quita esas páginas del bot de animación, para que no se mezclen los dos tipos de video.
 
@@ -88,7 +78,7 @@ Los avisos repetidos se agrupan para no llenarte el Telegram. Los tokens se ocul
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `MAX_POR_DIA` | 30 | Reels en 24 h. No pases de 30: es el límite de Meta |
+| `MAX_POR_DIA` | 3 | Reels por página por día local; valores superiores a 3 se limitan a 3 |
 | `PUNTAJE_MINIMO` | 5 | Más alto = menos clips, pero mejores |
 | `ENVIAR_TODOS_TELEGRAM` | 0 | `1` = te manda cada clip que produce |
 | `ELEGIDORES` | gemini,codex | El orden en que se usan las IA. Para sumar Claude: `gemini,codex,claude` |
@@ -123,31 +113,5 @@ Para arreglarlo:
 - `clipper/cola.py`: la cola, guardada en el release `cola`. No lo borres.
 
 
-## Diagnóstico de Gemini (actualización)
-
-- `GEMINI_MODELO`: modelo principal, por defecto `gemini-3.5-flash-lite`.
-- `GEMINI_ALTERNATIVOS`: lista separada por comas, por defecto `gemini-3.8-flash`. Solo se prueba otro modelo ante HTTP 404. Comprueba acceso y tarifas en Google AI Studio antes de habilitar modelos.
-- HTTP 400/401/403: revisar clave, permisos y región; 429: revisar cuota (pausa de cinco minutos dentro del turno); 5xx y errores de red: hasta tres intentos con espera creciente.
-- Una respuesta válida con cero clips no activa el respaldo. Una respuesta bloqueada por seguridad tampoco.
-- El respaldo sin IA queda exclusivamente para revisión manual en Telegram si `ENVIAR_TODOS_TELEGRAM=1` o `MODO_PRUEBA=1`; no entra a la cola de Facebook.
-- El ZIP no instala por sí mismo el workflow: actualizar `.github/workflows/clipper.yml` por separado.
-- Pruebas locales simuladas: `python -m unittest discover -s tests -v`. No verifican una clave real ni la cuota de Google.
-
-## Reparto de dos páginas (hora dominicana)
-Las dos primeras páginas de FB_PAGINAS reciben hasta 17 clips cada una en 24 horas. Ventanas de 30 minutos cada hora de 7 a 23 inclusive; la segunda página empieza 30 minutos después. Si no hay clip o el proceso está ocupado, la ventana se pierde. Se prioriza puntaje y luego fecha de creación; mínimo 7 y antigüedad de cola 6 horas. Los clips de revisión manual no se publican. El historial compartido se conserva en estado.json del release cola: no borrarlo. La reserva se guarda antes de publicar; si el resultado es ambiguo o falla el envío, se sacrifica ese turno y clip para evitar duplicaciones. La comparación de transcripciones es aproximada, no garantiza detectar toda repetición; los clips antiguos sin huella tienen protección limitada. El workflow fija 17, 7 y envío a Telegram. Si se instala mediante el ZIP, actualizar el workflow por separado.
-
-
-### Actualización: 17 Reels y control de inicio
-Hasta 17 por página (34 entre dos páginas), de 07:00 a 23:00 y 07:30 a 23:30, respectivamente. Las ventanas son máximos, no garantías. El editor decodifica primero el fragmento, analiza la imagen sin textos, recorta el inicio inmóvil, ajusta los subtítulos y vuelve a validar el Reel. La cola antigua se vuelve a verificar antes de publicar; se descartan los archivos dudosos. La detección puede confundir escenas quietas con congelamientos.
-
-### Edición cuadrada dinámica
-Los clips nuevos se exportan a 1080×1080, sin fondo borroso ni títulos grandes. OpenCV estima rostros y movimiento localmente, con zoom limitado a 1.25× y transición suave. No identifica hablantes ni reconoce quién está hablando. La marca textual de la página se añade al publicar; Telegram recibe el máster sin marca. `SUBTITULOS=1` activa subtítulos blancos discretos (por defecto apagados). Los clips antiguos no cuadrados de la cola se descartan al intentar publicarlos. No se cambia el selector Gemini ni los turnos de 17 publicaciones por página. El procesamiento local puede aumentar el tiempo de Actions. Revisar encuadre y audio antes de publicar en producción.
-
-## Tres páginas
-Agregar History Time como tercer objeto del secreto FB_PAGINAS. Con tres páginas: ventanas de 20 minutos a las :00, :20 y :40 de cada hora de 07 a 23. Con dos se mantienen :00 y :30. Máximo 17 por página en 24 h, mínimo 7/10. Cola hasta 150 y edad hasta 24 h. No se añaden consultas Gemini. No se garantiza llenar todas las ventanas.
-
-### Ranking de aprendizaje
-El resumen de Telegram muestra los tres Reels con más reproducciones medidas por página. El aprendizaje incorpora formato, duración real, tema, gancho y puntuación; conserva el filtro mínimo de 7 y ajusta únicamente la prioridad de la cola. Las cifras son reproducciones, no espectadores únicos ni retención. No añade consultas de Gemini.
-
-### Cuatro páginas
-Añadir la cuarta al final de FB_PAGINAS. Ventanas de 15 minutos (:00, :15, :30, :45), de 07 a 23. Hasta 17 por página en 24 h; cola 200; edad 24 h. El editor prioriza vertical, conserva cuadrado en escenas amplias persistentes. Sin consultas adicionales a Gemini.
+### Horarios de publicación
+Cada página publica como máximo una vez en cada ventana de 60 minutos, en hora dominicana. Según el orden de FB_PAGINAS: página 1: 08:00, 12:00, 18:00; página 2: 09:00, 13:00, 19:00; página 3: 10:00, 14:00, 20:00; página 4: 11:00, 15:00, 21:00. No cambies el orden durante el día. Las páginas adicionales reutilizan el patrón. Si no hay clip elegible o el bot no está activo, se omite la ventana; no se recupera fuera de horario. Los horarios antiguos HORA_INICIO, HORA_FIN y MIN_ENTRE_POSTS ya no controlan la publicación. Mantén una sola ejecución activa (concurrency en GitHub Actions) y conserva el release cola. El ZIP no incluye el workflow existente.

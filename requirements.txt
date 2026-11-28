@@ -1,7 +1,6 @@
-yt-dlp[default]
-gdown
+yt-dlp
 faster-whisper
 numpy
 requests
 
-opencv-python-headless==4.11.0.86
+Pillow
