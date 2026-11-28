@@ -112,7 +112,7 @@ class Bot:
                 self.producidos += 1
                 nuevos += 1
                 if config.ENVIAR_TODOS_TELEGRAM:
-                    publicar.telegram(f"[{clip['puntaje']}/10] {descripcion(clip)}", salida)
+                    publicar.telegram(f"[{clip['puntaje']}/10] Clip candidato (sin avatar; no requiere aprobación).\n{descripcion(clip)}", salida)
             self.sin_clips_seguidos = 0 if nuevos else self.sin_clips_seguidos + 1
             if self.sin_clips_seguidos >= 3:
                 publicar.telegram("Bot Alofoke: van 3 horas seguidas sin clips buenos. Revisa los "
@@ -247,10 +247,11 @@ class Bot:
                 publicar.telegram(f"Bot Alofoke: Facebook rechazó el Reel '{clip['titulo']}' en {nombre} "
                                   f"al procesarlo (video {vid}). Sigo con el siguiente.",
                                   clave=f"rechazo_{pagina['id']}", cada_min=30)
-            aviso = (f"Publicado en {nombre} ({n}/{config.MAX_POR_DIA} hoy, "
+            resultado = "Prueba sin publicar" if config.MODO_PRUEBA else {"ready": "Publicado", "error": "Rechazado por Facebook", "processing": "Enviado a Facebook (procesando)"}.get(estado_fb, "Enviado a Facebook")
+            aviso = (f"{resultado} en {nombre} ({n}/{config.MAX_POR_DIA} hoy, "
                      f"puntaje {clip['puntaje']}): {clip['titulo']} [{vid}]")
             print("[main]", aviso)
-            publicar.telegram(aviso, None if config.ENVIAR_TODOS_TELEGRAM else ruta)
+            publicar.telegram(aviso, ruta)  # copia del Reel final con avatar, sin aprobación
             for archivo in {ruta, ruta_base}:
                 if os.path.exists(archivo): os.remove(archivo)
 

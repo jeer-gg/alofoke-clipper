@@ -82,30 +82,49 @@ _ultimos_avisos = {}
 
 
 def telegram(texto, video=None, clave=None, cada_min=60):
-    """Manda un mensaje (o video). Con `clave`, el mismo aviso se manda máximo una vez
-    cada `cada_min` minutos, para no llenarte el Telegram si un error se repite."""
+    """Notificación informativa; devuelve True si Telegram confirmó el envío."""
     import time
+    import tempfile
+    import subprocess
     if not (config.TELEGRAM_TOKEN and config.TELEGRAM_CHAT_ID):
-        return
-    if clave:
-        if time.time() - _ultimos_avisos.get(clave, 0) < cada_min * 60:
-            return
-        _ultimos_avisos[clave] = time.time()
+        print("[telegram] faltan credenciales")
+        return False
+    if clave and time.time() - _ultimos_avisos.get(clave, 0) < cada_min * 60:
+        return False
     base = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}"
-    for _ in range(3):
-        try:
-            if video and os.path.exists(video) and os.path.getsize(video) < 49_000_000:
-                with open(video, "rb") as f:
-                    r = requests.post(f"{base}/sendVideo", timeout=300, files={"video": f},
-                                      data={"chat_id": config.TELEGRAM_CHAT_ID, "caption": texto[:1000]})
-            else:
-                r = requests.post(f"{base}/sendMessage", timeout=60,
-                                  data={"chat_id": config.TELEGRAM_CHAT_ID, "text": texto[:4000]})
-            if r.status_code == 429:  # Telegram pide esperar
-                time.sleep(int(r.json().get("parameters", {}).get("retry_after", 5)) + 1)
-                continue
-            time.sleep(1.5)
-            return
-        except (requests.RequestException, ValueError, OSError) as e:
-            print("[telegram] no se pudo avisar:", type(e).__name__)
+    with tempfile.TemporaryDirectory(prefix="telegram-") as tmp:
+        if video:
+            if not os.path.isfile(video):
+                print("[telegram] video no encontrado")
+                return False
+            if os.path.getsize(video) >= 49_000_000:
+                try:
+                    dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(video)], text=True).strip())
+                    kbps = max(64, min(3500, int(43_000_000 * 8 / max(dur, 1) / 1000) - 96))
+                    copia = os.path.join(tmp, "telegram.mp4")
+                    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{kbps*2}k", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", copia], check=True, timeout=300)
+                    if os.path.getsize(copia) >= 49_000_000:
+                        raise ValueError("copia demasiado grande")
+                    video = copia
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    print("[telegram] no se pudo preparar copia ligera")
+                    return False
+        for _ in range(3):
+            try:
+                if video:
+                    with open(video, "rb") as f:
+                        r = requests.post(f"{base}/sendVideo", timeout=300, files={"video": f}, data={"chat_id": config.TELEGRAM_CHAT_ID, "caption": texto[:1000], "supports_streaming": "true"})
+                else:
+                    r = requests.post(f"{base}/sendMessage", timeout=60, data={"chat_id": config.TELEGRAM_CHAT_ID, "text": texto[:4000]})
+                if r.status_code == 429:
+                    time.sleep(min(120, int(r.json().get("parameters", {}).get("retry_after", 5)) + 1))
+                    continue
+                if r.ok and r.json().get("ok") is True:
+                    if clave: _ultimos_avisos[clave] = time.time()
+                    return True
+                print(f"[telegram] HTTP {r.status_code}; envío no confirmado")
+                if 400 <= r.status_code < 500: return False
+            except (requests.RequestException, ValueError, OSError) as e:
+                print("[telegram] fallo:", type(e).__name__)
             time.sleep(5)
+    return False

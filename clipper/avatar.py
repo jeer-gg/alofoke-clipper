@@ -117,7 +117,7 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
     else:voz(texto,audio,indice,emocion)
     normal=Path(carpeta)/'normal.wav';ff('-i',audio,'-ac','1','-ar','24000','-c:a','pcm_s16le',normal)
     root=Path(os.environ.get('SADTALKER_DIR',str(Path.home()/'SadTalker'))).expanduser().resolve()
-    python=Path(os.environ.get('SADTALKER_PYTHON',str(root/'.venv/bin/python'))).expanduser().resolve()
+    python=Path(os.path.abspath(os.path.expanduser(os.environ.get('SADTALKER_PYTHON', str(root/'.venv/bin/python')))))
     foto=vestuario.retrato(indice, fecha)
     if not foto.is_file(): raise RuntimeError(f'Falta retrato realista: {foto.name}')
     if not python.is_file() or not (root/'inference.py').is_file(): raise RuntimeError('SadTalker no instalado; ejecutar scripts/setup_sadtalker.sh')
