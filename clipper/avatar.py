@@ -31,14 +31,18 @@ def guion(clip, segmentos=None, video=None, indice=0):
         for p in (.15,.35,.55,.75,.9):
             r=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-ss',str(dur*p),'-i',str(video),'-frames:v','1','-vf','scale=480:-2','-f','image2pipe','-vcodec','mjpeg','-threads','1','-'],capture_output=True,timeout=25)
             if r.returncode==0 and r.stdout: partes.extend([{'text':f'Muestra en segundo {dur*p:.1f}'},{'inlineData':{'mimeType':'image/jpeg','data':base64.b64encode(r.stdout).decode()}}])
-    g=json.loads(consulta(config.GEMINI_MODELO,partes,{'responseMimeType':'application/json','temperature':.55})[0]['text'])
+    try:
+        g=json.loads(consulta(config.GEMINI_MODELO,partes,{'responseMimeType':'application/json','temperature':.55})[0]['text'])
+    except Exception:
+        from .openai_respaldo import texto_json
+        g=texto_json(partes)
     if g.get('publicar') is not True:return None
     for k,lo,hi in [('intro',5,24),('medio',8,30),('opinion',18,55)]:
         if not isinstance(g.get(k),str) or not lo<=len(g[k].split())<=hi:return None
     if g.get('emocion') not in ('pensativo','sorpresa','alegre','serio'):g['emocion']='pensativo'
     return g
 
-def voz(texto,destino,indice=0,emocion='pensativo'):
+def _voz_gemini(texto,destino,indice=0,emocion='pensativo'):
     nombre,voice,estilo,_=PERFILES[indice%4]
     modelo=os.getenv('GEMINI_TTS_MODELO') or 'gemini-2.5-flash-preview-tts'
     prompt=f'Lee exclusivamente el texto entre comillas, sin añadir palabras. Voz de comentarista {nombre}, español dominicano natural, {estilo}, emoción {emocion}, ritmo conversacional y pausas naturales. Texto: '+json.dumps(texto,ensure_ascii=False)
@@ -53,6 +57,13 @@ def voz(texto,destino,indice=0,emocion='pensativo'):
         with wave.open(str(destino),'wb') as f:f.setparams((1,2,sr,0,'NONE','not compressed'));f.writeframes(raw)
     else:
         src=destino.with_suffix('.audio');src.write_bytes(raw);ff('-i',src,'-ac','1','-ar','24000','-c:a','pcm_s16le',destino)
+
+def voz(texto,destino,indice=0,emocion="pensativo"):
+    try:
+        _voz_gemini(texto,destino,indice,emocion)
+    except Exception:
+        from .openai_respaldo import speech
+        speech(texto,destino,indice,emocion)
 
 @functools.lru_cache(maxsize=16)
 def font(size):return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',size)

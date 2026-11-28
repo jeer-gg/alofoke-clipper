@@ -136,7 +136,7 @@ def con_codex(segmentos, picos_seg, duracion_total):
         return parsear(f.read(), duracion_total)
 
 
-def con_gemini(segmentos, picos_seg, duracion_total):
+def _con_gemini(segmentos, picos_seg, duracion_total):
     import requests
     if not config.GEMINI_API_KEY:
         return None
@@ -151,6 +151,21 @@ def con_gemini(segmentos, picos_seg, duracion_total):
         print("[elegir] Gemini falló:", type(e).__name__, str(e)[:200])
         return None
     return parsear(texto, duracion_total)
+
+
+def con_gemini(segmentos,picos_seg,duracion_total):
+    try:
+        clips=_con_gemini(segmentos,picos_seg,duracion_total)
+        if clips is not None: return clips
+    except Exception:
+        pass
+    try:
+        from .openai_respaldo import texto_json
+        datos=texto_json([{'text':_armar_prompt(segmentos,picos_seg,duracion_total)}])
+        return parsear(json.dumps(datos),duracion_total)
+    except Exception as e:
+        print('[elegir] respaldo OpenAI no disponible:',type(e).__name__)
+        return None
 
 
 CLAVES = ("mentira", "secreto", "no le digas", "no digas", "chisme", "traici", "nomin", "falsa", "falso",
