@@ -19,7 +19,6 @@ concurrency:
 
 jobs:
   clip:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar) || vars.ACTIVAR_PUBLICACION == '1' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     steps:
@@ -32,6 +31,13 @@ jobs:
           python-version: '3.8'
       - name: Instalar SadTalker y modelos
         run: bash scripts/setup_sadtalker.sh
+      - name: Verificar entorno exclusivo de SadTalker
+        run: |
+          SAD_ROOT="$HOME/SadTalker"
+          SAD_PY="$SAD_ROOT/.venv/bin/python"
+          test -x "$SAD_PY"
+          "$SAD_PY" -c 'import sys, torch, torchvision; assert sys.prefix != sys.base_prefix, "No se está usando el entorno virtual"; print("Python:", sys.executable, "PyTorch:", torch.__version__, "Torchvision:", torchvision.__version__)'
+          printf 'SADTALKER_DIR=%s\nSADTALKER_PYTHON=%s\n' "$SAD_ROOT" "$SAD_PY" >> "$GITHUB_ENV"
       - name: Instalar Python para el bot
         uses: actions/setup-python@v5
         with:
@@ -87,6 +93,34 @@ jobs:
           name: prueba-avatar
           path: prueba-avatar/nico.mp4
           if-no-files-found: error
+      - name: Enviar prueba del avatar a Telegram
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python -u - <<'PY'
+          from clipper import publicar
+          if not publicar.telegram('Prueba de Nico: voz y animación IA. No se publica en Facebook.', 'prueba-avatar/nico.mp4'):
+              raise SystemExit('Telegram no confirmó el envío. El MP4 está disponible en Artifacts.')
+          PY
+      - name: Avisar si falla la prueba
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.parse
+          token = os.environ.get('TELEGRAM_TOKEN')
+          chat = os.environ.get('TELEGRAM_CHAT_ID')
+          if token and chat:
+              msg = 'Falló la prueba del avatar. Revisa Actions: ' + os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID']
+              try:
+                  urllib.request.urlopen('https://api.telegram.org/bot' + token + '/sendMessage', data=urllib.parse.urlencode({'chat_id':chat,'text':msg}).encode(), timeout=30).close()
+              except Exception:
+                  print('No se pudo enviar aviso de fallo a Telegram')
+          PY
       - name: Instalar Deno
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
         uses: denoland/setup-deno@v2
@@ -124,7 +158,7 @@ jobs:
           path: ~/.cache/huggingface
           key: whisper-${{ vars.WHISPER_MODELO || 'small' }}
       - name: Correr el bot
-        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar) && vars.ACTIVAR_PUBLICACION == '1' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar) }}
         env:
           GH_TOKEN: ${{ github.token }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -146,7 +180,7 @@ jobs:
           MAX_POR_DIA: '3'
           PUNTAJE_MINIMO: '7'
           WHISPER_MODELO: ${{ vars.WHISPER_MODELO }}
-          MODO_PRUEBA: ${{ vars.MODO_PRUEBA }}
+          MODO_PRUEBA: '0'
           ENVIAR_TODOS_TELEGRAM: '1'
           ELEGIDORES: ${{ vars.ELEGIDORES }}
           SEGMENTO_SEG: ${{ vars.SEGMENTO_SEG }}
