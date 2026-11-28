@@ -127,15 +127,32 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
         subprocess.run(args,cwd=root,check=True,timeout=int(os.getenv('SADTALKER_TIMEOUT','1800')))
         videos=list(result.glob('*.mp4'))
         if len(videos)!=1: raise RuntimeError('SadTalker no produjo un video final inequívoco')
-        ff('-i',videos[0],'-i',normal,'-map','0:v:0','-map','1:a:0','-vf',f'scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps={FPS},setsar=1,format=yuv420p','-c:v','libx264','-threads','2','-preset','veryfast','-c:a','aac','-ar','48000','-ac','2','-shortest',destino)
+        from .movimiento import animar
+        corporal=result/'corporal.mp4'
+        animar(videos[0],normal,corporal,emocion)
+        # Fondo extendido y desenfocado, sin estirar el retrato ni barras negras.
+        layout=f'[0:v]split=2[bg][fg];[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=35,eq=brightness=-0.12[b];[fg]scale={W}:-2[f];[b][f]overlay=(W-w)/2:(H-h)/2,fps={FPS},setsar=1,format=yuv420p[v]'
+        ff('-i',corporal,'-i',normal,'-filter_complex',layout,'-map','[v]','-map','1:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-c:a','aac','-ar','48000','-ac','2','-shortest',destino)
 
 def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None):
+    from . import pantalla
     fecha = fecha or vestuario.hoy()
-    print(f"[avatar] {fecha}: {vestuario.retrato(indice, fecha).name}", flush=True)
+    foto = vestuario.retrato(indice, fecha).resolve()
+    print(f"[avatar] {fecha}: {foto.name}", flush=True)
+    dur=editar.duracion(original)
+    if dur < 1: raise RuntimeError('Clip vacío')
+    mitad=dur/2
     with tempfile.TemporaryDirectory(prefix='avatar-') as tmp:
-        tmp=Path(tmp); intro,medio,final,parte1,parte2=[tmp/x for x in ('intro.mp4','medio.mp4','final.mp4','p1.mp4','p2.mp4')]
-        for k,p in [('intro',intro),('medio',medio),('opinion',final)]:render(g[k],g['emocion'],p,tmp,indice,audio_prueba,fecha)
-        dur=editar.duracion(original); mitad=dur*.5
-        for inicio,largo,p in [(0,mitad,parte1),(mitad,dur-mitad,parte2)]:
-            ff('-ss',inicio,'-i',original,'-t',largo,'-vf',f'scale={W}:{H},fps={FPS},setsar=1,format=yuv420p','-c:v','libx264','-threads','2','-preset','veryfast','-crf','23','-c:a','aac','-ar','48000','-ac','2',p)
-        ff('-i',intro,'-i',parte1,'-i',medio,'-i',parte2,'-i',final,'-filter_complex',''.join(f'[{i}:v][{i}:a]' for i in range(5))+'concat=n=5:v=1:a=1[v][a]','-map','[v]','-map','[a]','-c:v','libx264','-threads','2','-preset','veryfast','-crf','22','-c:a','aac','-movflags','+faststart',salida)
+        tmp=Path(tmp); partes=[]
+        for j,(k,segundo) in enumerate((('intro',0),('medio',mitad),('opinion',max(0,dur-.3)))):
+            actor=tmp/f'actor{j}.mp4'; still=tmp/f'clip{j}.png'; out=tmp/f'comentario{j}.mp4'
+            render(g[k],g['emocion'],actor,tmp,indice,audio_prueba,fecha)
+            pantalla.fotograma(original,segundo,still)
+            pantalla.segmento(still,actor,actor,out,editar.duracion(actor),comentario=True)
+            partes.append(out)
+            if j<2:
+                out=tmp/f'dialogo{j}.mp4'; inicio=0 if j==0 else mitad
+                pantalla.segmento(original,foto,original,out,mitad if j==0 else dur-mitad,inicio=inicio)
+                partes.append(out)
+        lista=tmp/'concat.txt'; lista.write_text(''.join(f"file '{p.name}'\n" for p in partes),encoding='utf8')
+        ff('-f','concat','-safe','0','-i',lista,'-c','copy','-movflags','+faststart',salida)

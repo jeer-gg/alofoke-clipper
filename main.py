@@ -94,6 +94,7 @@ class Bot:
                     if config.AVATAR_ACTIVO:
                         clip["transcripcion"] = "\n".join(s["texto"] for s in segmentos if s["fin"] > clip["inicio"] and s["inicio"] < clip["fin"])
                         clip["avatar_pendiente"] = True
+                    clip["solo_gancho"] = True
                     if editar.duracion(salida) < config.CLIP_MIN_SEG * 0.7:
                         raise RuntimeError("el clip salió demasiado corto")
                 except Exception as e:
@@ -169,6 +170,11 @@ class Bot:
             if not self.cola:
                 return
             clip = self.cola[0]
+            if not clip.get("solo_gancho"):
+                self.cola.pop(0)
+                cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                print("[main] descartado clip antiguo: puede contener subtítulos incrustados")
+                continue
             if config.AVATAR_ACTIVO and not clip.get("avatar_pendiente"):
                 self.cola.pop(0)
                 cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
