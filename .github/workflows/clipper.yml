@@ -68,8 +68,10 @@ jobs:
               assert len(set(fotos)) == 4
               for foto in fotos:
                   with Image.open(foto) as im:
+                      w,h=im.size
+                      assert w/h >= 1.5, f"Retrato no horizontal: {foto.name}"
                       im.verify()
-                  print('OK:', foto.name)
+                  print('OK panoramico-v2:', foto.name, w, h)
           PY
       - name: Prueba de voz y avatar sin publicar
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
@@ -183,7 +185,7 @@ jobs:
           DRIVE_CARPETA: ${{ vars.DRIVE_CARPETA }}
           CANAL_LIVE_URL: ${{ vars.CANAL_LIVE_URL }}
           MAX_POR_DIA: '3'
-          PUNTAJE_MINIMO: '7'
+          PUNTAJE_MINIMO: '8'
           WHISPER_MODELO: ${{ vars.WHISPER_MODELO }}
           MODO_PRUEBA: '0'
           ENVIAR_TODOS_TELEGRAM: '1'
@@ -191,6 +193,6 @@ jobs:
           SEGMENTO_SEG: ${{ vars.SEGMENTO_SEG }}
           CLIPS_POR_SEGMENTO: ${{ vars.CLIPS_POR_SEGMENTO }}
           MEMES_SELECTIVOS: ${{ vars.MEMES_SELECTIVOS }}
-          SUBTITULOS: ${{ vars.SUBTITULOS }}
+          SUBTITULOS: '0'
           PYTHONUNBUFFERED: '1'
         run: python -u main.py
