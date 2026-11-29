@@ -26,10 +26,10 @@ YT_COOKIES = os.getenv("YT_COOKIES", "")           # contenido de cookies.txt si
 WHISPER_MODELO = _str("WHISPER_MODELO", "small")  # tiny | base | small
 
 # --- Clips ---
-CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 25)
-CLIP_MAX_SEG = _int("CLIP_MAX_SEG", 80)
+CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 22)
+CLIP_MAX_SEG = _int("CLIP_MAX_SEG", 30)
 CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 15)  # máximo de clips por cada pedazo
-PUNTAJE_MINIMO = _int("PUNTAJE_MINIMO", 5)         # 1-10; debajo de esto no se publica
+PUNTAJE_MINIMO = _int("PUNTAJE_MINIMO", 8)         # 1-10; debajo de esto no se publica
 ZOOM = float(_str("ZOOM", "0.75"))            # fracción del ancho original que se conserva
 
 # --- Publicación ---

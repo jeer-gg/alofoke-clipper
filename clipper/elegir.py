@@ -38,7 +38,8 @@ tiene que estar completo dentro de este pedazo.
 - "titulo": gancho corto en MAYÚSCULAS (máx. 8 palabras), estilo farándula dominicana, sin emojis, \
 sin inventar cosas que no se dicen. Usa los nombres o apodos que se mencionan.
 - "descripcion": 1 o 2 frases que den contexto y una pregunta para que la gente comente. Sin emojis.
-- "puntaje": 1 a 10, qué tan viral crees que será.
+- "puntaje": 1 a 10: potencial viral, retención, contexto y valor del comentario original. Solo elige puntuación 8 o superior.
+- Prefiere 22 a 28 segundos de fuente para que el Reel con comentarios dure 30 a 40 segundos. Solo con puntaje 9 o superior y un desenlace imprescindible admite hasta 45 segundos de fuente, indicando "excepcional": true y "motivo": una explicación concreta.
 
 Responde SOLO con JSON válido, sin texto extra:
 {{"clips": [{{"inicio": "mm:ss", "fin": "mm:ss", "titulo": "...", "descripcion": "...", "puntaje": 8}}]}}
@@ -75,19 +76,24 @@ def parsear(texto, duracion_total):
             ini, fin = _a_segundos(c["inicio"]), _a_segundos(c["fin"])
         except (KeyError, ValueError):
             continue
+        try: puntaje = float(c.get("puntaje", 0))
+        except (TypeError, ValueError): continue
+        if not config.PUNTAJE_MINIMO <= puntaje <= 10: continue
+        motivo = str(c.get("motivo", "")).strip()
+        excepcional = c.get("excepcional") is True and puntaje >= 9 and bool(motivo)
         ini = max(0.0, ini - 0.5)
         fin = min(duracion_total, fin + 0.8)
         if fin - ini < config.CLIP_MIN_SEG:
             fin = min(duracion_total, ini + config.CLIP_MIN_SEG)
-        if fin - ini > config.CLIP_MAX_SEG:
-            fin = ini + config.CLIP_MAX_SEG
+        if fin - ini > (45 if excepcional else config.CLIP_MAX_SEG):
+            continue
         if fin - ini < config.CLIP_MIN_SEG * 0.8:
             continue
         clips.append({
             "inicio": ini, "fin": fin,
             "titulo": str(c.get("titulo", "")).strip()[:80] or "MIRA LO QUE PASÓ EN LA CASA",
             "descripcion": str(c.get("descripcion", "")).strip()[:400],
-            "puntaje": int(c.get("puntaje", 5)),
+            "puntaje": puntaje, "excepcional": excepcional, "motivo": motivo,
         })
     return clips
 
@@ -240,7 +246,7 @@ def elegir(segmentos, z, picos_seg, duracion_total):
                 break
     if clips is None:
         print("[elegir] uso el método de respaldo")
-        clips = respaldo(segmentos, z, duracion_total)
+        clips = []  # Nunca asignar puntuación mínima ficticia si la IA no evaluó el clip.
     clips = sin_repetidos(clips)
     print(f"[elegir] {len(clips)} clips: " + "; ".join(f"{c['puntaje']} {c['titulo']}" for c in clips))
     return clips[: config.CLIPS_POR_SEGMENTO]

@@ -95,6 +95,7 @@ class Bot:
                         clip["transcripcion"] = "\n".join(s["texto"] for s in segmentos if s["fin"] > clip["inicio"] and s["inicio"] < clip["fin"])
                         clip["avatar_pendiente"] = True
                     clip["solo_gancho"] = True
+                    clip["duracion_v2"] = True
                     if editar.duracion(salida) < config.CLIP_MIN_SEG * 0.7:
                         raise RuntimeError("el clip salió demasiado corto")
                 except Exception as e:
@@ -128,10 +129,10 @@ class Bot:
     def podar_cola(self):
         """Bota lo viejo y deja solo los MAX_COLA mejores."""
         limite = time.time() - config.MAX_EDAD_HORAS * 3600
-        vivos = [c for c in self.cola if c["creado"] >= limite]
+        vivos = [c for c in self.cola if c["creado"] >= limite and c.get("puntaje",0) >= config.PUNTAJE_MINIMO and c.get("duracion_v2")]
         vivos.sort(key=lambda c: (-c["puntaje"], -c["creado"]))
         quedan, sobran = vivos[: config.MAX_COLA], vivos[config.MAX_COLA:]
-        sobran += [c for c in self.cola if c["creado"] < limite]
+        sobran += [c for c in self.cola if c not in vivos]
         for c in sobran:
             cola.borrar(c["nombre"] + ".mp4", c["nombre"] + ".json")
             if c.get("ruta") and os.path.exists(c["ruta"]):
@@ -202,8 +203,13 @@ class Bot:
                         print("[avatar] sin comentario sustancial; omitido")
                         continue
                     fecha_vestuario = ahora().date()
-                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario)
+                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario, excepcional=clip.get("excepcional",False) and clip["puntaje"]>=9)
                     ruta = ruta_render
+                except avatar.DuracionInvalida as e:
+                    print(f"[avatar] descartado por duración: {e}")
+                    self.cola.pop(0)
+                    cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                    continue
                 except Exception as e:
                     print(f"[avatar] no se publicó: {e}")
                     datos["reintentar_desde"] = time.time() + 10 * 60

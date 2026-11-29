@@ -14,23 +14,23 @@ def _panel(src, w, h, tag):
             f'[{tag}fg]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2[{tag}f];'
             f'[{tag}b][{tag}f]overlay=(W-w)/2:(H-h)/2,setsar=1[{tag}]')
 
+def panel_avatar(src,w,h,tag):
+    # Recorte de cámara desde arriba: llena el panel sin estirar ni duplicar fondo.
+    # El margen superior de los retratos está diseñado para conservar la cabeza.
+    return (f'{src}setsar=1,scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,'
+            f'crop={w}:{h}:(iw-ow)/2:(ih-oh)/2,setsar=1[{tag}]')
+
+
 def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):
     """El audio activo es exclusivo: no se pisan el diálogo y el comentario.
     En comentarios se congela una imagen del clip; en diálogo se usa el retrato neutral.
-    avatar debe ser el render vertical de SadTalker o una fotografía PNG.
+    avatar debe ser el render horizontal de SadTalker o una fotografía PNG.
     """
     duracion=float(duracion)
     if duracion <= 0: raise ValueError('Duración inválida')
     top = _panel('[0:v]', W, TOP, 't')
-    if comentario:
-        top += f";[t]drawtext=fontfile={FONT}:text='CLIP EN PAUSA':fontsize=22:fontcolor=white:box=1:boxcolor=black@0.75:boxborderw=8:x=16:y=20[t2]"
-        ainput='[1:v]crop=iw:iw:0:(ih-iw)/2,'
-        # El render de avatar.render es vertical con un retrato cuadrado centrado.
-        bottom=ainput+'setsar=1[actor];'+_panel('[actor]',W,BOTTOM,'b')
-        tlabel='[t2]'
-    else:
-        bottom=_panel('[1:v]',W,BOTTOM,'b')
-        tlabel='[t]'
+    bottom=panel_avatar('[1:v]',W,BOTTOM,'b')
+    tlabel='[t]'
     filters=top+';'+bottom+f";[b]drawtext=fontfile={FONT}:text='AVATAR IA':fontsize=20:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=7:x=16:y=16[b2];{tlabel}[b2]vstack=inputs=2,fps={FPS},setsar=1,format=yuv420p[v]"
     # Las imágenes se leen en bucle; el clip de diálogo conserva su duración original.
     args=['-ss',max(0,float(inicio)),'-i',clip] if not comentario else ['-loop','1','-framerate',FPS,'-i',clip]

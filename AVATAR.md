@@ -13,3 +13,6 @@ FFmpeg y fuentes DejaVu siguen siendo requeridos. Rhubarb Lip Sync es opcional: 
 
 ## Prueba
 Desde el entorno con dependencias: `python demo_avatar.py --pagina 1` (requiere clave y consume cuota); repetir con 2,3,4. Para probar sin API, `python demo_avatar.py --pagina 1 --audio-prueba ruta.wav` usa un audio local de prueba. No publica nada. La captura original y el bloqueo de YouTube no se modifican. No ejecutar dos workflows simultáneamente. La originalidad y monetización dependen de Meta y de tener permisos de uso de los clips.
+
+## Encuadre panorámico
+El panel del avatar usa 720 × 384, recorte superior sin bandas laterales ni estiramiento. Se mantienen los retratos originales y la rotación diaria. El recorte prioriza cabeza y hombros; no añade contenido fuera de la fotografía.
