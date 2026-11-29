@@ -13,12 +13,12 @@ def _mmss(s):
 
 
 def _transcripcion_compacta(segmentos):
-    return "\n".join(f"[{_mmss(s['inicio'])}]{' (bajito)' if s.get('bajito') else ''} {s['texto']}"
+    return "\n".join(f"[{s['inicio']:.2f}–{s['fin']:.2f}s]{' (bajito)' if s.get('bajito') else ''} {s['texto']}"
                      for s in segmentos if s["texto"])
 
 
 PROMPT = """Eres el editor de una página de Facebook de clips virales de "La Casa de Alofoke 3", \
-el reality dominicano que se transmite 24/7. Abajo tienes la transcripción (con marcas mm:ss) \
+el reality dominicano que se transmite 24/7. Abajo tienes la transcripción (con marcas de inicio y fin en segundos) \
 de {duracion} minutos del directo. Las líneas marcadas (bajito) se dijeron en voz baja.
 
 Elige hasta {n} momentos que funcionen solos como Reel viral: discusiones, chismes, confesiones, \
@@ -39,10 +39,10 @@ tiene que estar completo dentro de este pedazo.
 sin inventar cosas que no se dicen. Usa los nombres o apodos que se mencionan.
 - "descripcion": 1 o 2 frases que den contexto y una pregunta para que la gente comente. Sin emojis.
 - "puntaje": 1 a 10: potencial viral, retención, contexto y valor del comentario original. Solo elige puntuación 8 o superior.
-- Prefiere 22 a 28 segundos de fuente para que el Reel con comentarios dure 30 a 40 segundos. Solo con puntaje 9 o superior y un desenlace imprescindible admite hasta 45 segundos de fuente, indicando "excepcional": true y "motivo": una explicación concreta.
+- Usa los límites completos de las frases, nunca cortes palabras ni respuestas. Prefiere 22 a 28 segundos de fuente para que el Reel con comentarios dure 30 a 40 segundos. Solo con puntaje 9 o superior y un desenlace imprescindible admite hasta 45 segundos de fuente, indicando "excepcional": true y "motivo": una explicación concreta.
 
 Responde SOLO con JSON válido, sin texto extra:
-{{"clips": [{{"inicio": "mm:ss", "fin": "mm:ss", "titulo": "...", "descripcion": "...", "puntaje": 8}}]}}
+{{"clips": [{{"inicio": 12.34, "fin": 35.67, "titulo": "...", "descripcion": "...", "puntaje": 8}}]}}
 
 PICOS DE VOLUMEN (pista extra, no decisiva): {picos}
 
@@ -83,8 +83,6 @@ def parsear(texto, duracion_total):
         excepcional = c.get("excepcional") is True and puntaje >= 9 and bool(motivo)
         ini = max(0.0, ini - 0.5)
         fin = min(duracion_total, fin + 0.8)
-        if fin - ini < config.CLIP_MIN_SEG:
-            fin = min(duracion_total, ini + config.CLIP_MIN_SEG)
         if fin - ini > (45 if excepcional else config.CLIP_MAX_SEG):
             continue
         if fin - ini < config.CLIP_MIN_SEG * 0.8:
@@ -247,6 +245,26 @@ def elegir(segmentos, z, picos_seg, duracion_total):
     if clips is None:
         print("[elegir] uso el método de respaldo")
         clips = []  # Nunca asignar puntuación mínima ficticia si la IA no evaluó el clip.
+    clips = [c for c in clips if ajustar_dialogo(c, segmentos, duracion_total)]
     clips = sin_repetidos(clips)
     print(f"[elegir] {len(clips)} clips: " + "; ".join(f"{c['puntaje']} {c['titulo']}" for c in clips))
     return clips[: config.CLIPS_POR_SEGMENTO]
+
+
+def ajustar_dialogo(clip, segmentos, duracion_total):
+    """Expandir hasta límites de segmentos y pausas; rechazar antes de truncar."""
+    tramos=sorted((float(s['inicio']),float(s['fin'])) for s in segmentos if s.get('texto'))
+    ini,fin=clip['inicio'],clip['fin']
+    if not tramos or ini<=0 or fin>=duracion_total: return False
+    # Incluir frases atravesadas por el corte y frases contiguas sin pausa clara.
+    for _ in range(len(tramos)+1):
+        a,b=ini,fin
+        for x,y in tramos:
+            if x<fin+.35 and y>ini-.35:
+                ini=min(ini,x-.20); fin=max(fin,y+.25)
+        if (ini,fin)==(a,b): break
+    limite=45 if clip.get('excepcional') else config.CLIP_MAX_SEG
+    if ini<0 or fin>duracion_total or not config.CLIP_MIN_SEG*.8<=fin-ini<=limite:
+        return False
+    clip.update(inicio=ini,fin=fin)
+    return True

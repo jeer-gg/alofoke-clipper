@@ -41,3 +41,58 @@ def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):
 def fotograma(clip, segundo, salida):
     ff('-ss',max(0,float(segundo)),'-i',clip,'-frames:v','1','-threads','1',salida)
     if not Path(salida).is_file(): raise RuntimeError('No se pudo extraer imagen del clip')
+
+
+def imagen_gancho(titulo, salida):
+    """Cartela transparente, máximo dos líneas, pegada al borde inferior del clip."""
+    from PIL import Image, ImageDraw, ImageFont
+    import unicodedata
+    # Evitar controles y caracteres de presentación no soportados por esta fuente.
+    texto = ' '.join(''.join(c for c in str(titulo).upper()
+        if not unicodedata.category(c).startswith('C') and ord(c) < 0x1F000).split())
+    if not texto:
+        raise ValueError('Gancho vacío')
+    palabras = texto.split()
+    im = Image.new('RGBA', (W,H), (0,0,0,0))
+    d = ImageDraw.Draw(im)
+    maxw = W-100
+    def dividir(font, words):
+        lineas=[]; linea=[]
+        for word in words:
+            prueba=' '.join(linea+[word])
+            if linea and d.textlength(prueba,font=font)>maxw:
+                lineas.append(linea); linea=[]
+            linea.append(word)
+        if linea: lineas.append(linea)
+        return lineas
+    for size in range(40,23,-2):
+        font = ImageFont.truetype(FONT,size)
+        lineas = dividir(font,palabras)
+        if len(lineas)<=2 and all(d.textlength(' '.join(l),font=font)<=maxw for l in lineas): break
+    else:
+        font=ImageFont.truetype(FONT,24)
+        # Acortar únicamente el texto visual si excepcionalmente no cabe.
+        while palabras and (len(dividir(font,palabras+['…']))>2 or any(d.textlength(' '.join(l),font=font)>maxw for l in dividir(font,palabras+['…']))):
+            palabras.pop()
+        if not palabras: raise ValueError('Gancho demasiado largo')
+        lineas=dividir(font,palabras+['…'])
+        size=24
+    paso=size+10
+    bottom=TOP-4
+    top=bottom-(len(lineas)*paso+20)
+    d.rounded_rectangle((24,top,W-24,bottom),radius=15,fill=(0,0,0,220))
+    # Destacar la palabra final como acento visual (sin inferir significado).
+    for i,linea in enumerate(lineas):
+        x=(W-d.textlength(' '.join(linea),font=font))/2
+        y=top+10+i*paso+paso/2
+        for j,palabra in enumerate(linea):
+            color=(255,216,65,255) if i==len(lineas)-1 and j==len(linea)-1 else (255,255,255,255)
+            d.text((x,y),palabra,font=font,anchor='lm',fill=color,stroke_width=1,stroke_fill=(0,0,0,255))
+            x+=d.textlength(palabra+' ',font=font)
+    im.save(salida)
+
+
+def gancho_central(video,titulo,salida,carpeta):
+    cartel=Path(carpeta)/'gancho-central.png'
+    imagen_gancho(titulo,cartel)
+    ff('-i',video,'-i',cartel,'-filter_complex',"[0:v][1:v]overlay=0:0:enable='lt(t,5)'[v]",'-map','[v]','-map','0:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-c:a','copy','-movflags','+faststart',salida)

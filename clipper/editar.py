@@ -61,13 +61,17 @@ def editar(video, clip, segmentos, salida, ancho_fuente=1280, alto_fuente=720):
     alto = 1344 if config.AVATAR_ACTIVO else ALTO
     alto_video = min(alto - 320, int(round(ANCHO / (ancho_fuente * config.ZOOM / alto_fuente) / 2) * 2))
     ass = salida.replace(".mp4", ".ass")
-    crear_ass(clip, segmentos, ass, alto_video, alto)
+    # El gancho de los Reels con avatar se añade una sola vez al montaje final.
+    if not config.AVATAR_ACTIVO:
+        crear_ass(clip, segmentos, ass, alto_video, alto)
     filtro = (
         "[0:v]split[a][b];"
         f"[a]scale={ANCHO}:{alto}:force_original_aspect_ratio=increase,crop={ANCHO}:{alto},"
         "boxblur=25:2,eq=brightness=-0.18[fondo];"
         f"[b]crop=iw*{config.ZOOM}:ih,scale={ANCHO}:{alto_video}:force_original_aspect_ratio=decrease:force_divisible_by=2[frente];"
-        f"[fondo][frente]overlay=(W-w)/2:(H-h)/2,ass={ass},fps=30,format=yuv420p[v]"
+        f"[fondo][frente]overlay=(W-w)/2:(H-h)/2"
+        + (f",ass={ass}" if not config.AVATAR_ACTIVO else "")
+        + ",fps=30,format=yuv420p[v]"
     )
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
            "-ss", f"{clip['inicio']:.2f}", "-t", f"{clip['fin'] - clip['inicio']:.2f}", "-i", video,

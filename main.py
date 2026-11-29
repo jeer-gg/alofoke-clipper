@@ -96,6 +96,8 @@ class Bot:
                         clip["avatar_pendiente"] = True
                     clip["solo_gancho"] = True
                     clip["duracion_v2"] = True
+                    clip["dialogo_validado_v3"] = True
+                    clip["gancho_central_v4"] = True
                     if editar.duracion(salida) < config.CLIP_MIN_SEG * 0.7:
                         raise RuntimeError("el clip salió demasiado corto")
                 except Exception as e:
@@ -176,6 +178,11 @@ class Bot:
                 cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
                 print("[main] descartado clip antiguo: puede contener subtítulos incrustados")
                 continue
+            if config.AVATAR_ACTIVO and not (clip.get("dialogo_validado_v3") and clip.get("gancho_central_v4")):
+                self.cola.pop(0)
+                cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                print("[avatar] descartado candidato antiguo: puede contener el gancho anterior incrustado")
+                continue
             if config.AVATAR_ACTIVO and not clip.get("avatar_pendiente"):
                 self.cola.pop(0)
                 cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
@@ -203,7 +210,7 @@ class Bot:
                         print("[avatar] sin comentario sustancial; omitido")
                         continue
                     fecha_vestuario = ahora().date()
-                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario, excepcional=clip.get("excepcional",False) and clip["puntaje"]>=9)
+                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario, excepcional=clip.get("excepcional",False) and clip["puntaje"]>=9, titulo=clip["titulo"])
                     ruta = ruta_render
                 except avatar.DuracionInvalida as e:
                     print(f"[avatar] descartado por duración: {e}")
