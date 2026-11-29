@@ -27,9 +27,9 @@ WHISPER_MODELO = _str("WHISPER_MODELO", "small")  # tiny | base | small
 
 # --- Clips ---
 CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 22)
-CLIP_MAX_SEG = _int("CLIP_MAX_SEG", 30)
+CLIP_MAX_SEG = 60
 CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 15)  # máximo de clips por cada pedazo
-PUNTAJE_MINIMO = _int("PUNTAJE_MINIMO", 8)         # 1-10; debajo de esto no se publica
+PUNTAJE_MINIMO = max(8, min(10, _int("PUNTAJE_MINIMO", 8)))         # 1-10; debajo de esto no se publica
 ZOOM = float(_str("ZOOM", "0.75"))            # fracción del ancho original que se conserva
 
 # --- Publicación ---
@@ -83,3 +83,5 @@ REPO = os.getenv("GITHUB_REPOSITORY", "")
 MODO_PRUEBA = os.getenv("MODO_PRUEBA", "0") == "1"  # 1 = no publica, solo manda por Telegram
 
 AVATAR_ACTIVO = _str("AVATAR_ACTIVO", "1") == "1"
+
+GEMINI_ALTERNATIVOS = [x.strip() for x in _str("GEMINI_ALTERNATIVOS", "").split(",") if x.strip()]

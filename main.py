@@ -119,7 +119,7 @@ class Bot:
                     publicar.telegram(f"[{clip['puntaje']}/10] Clip candidato (sin avatar; no requiere aprobación).\n{descripcion(clip)}", salida)
             self.sin_clips_seguidos = 0 if nuevos else self.sin_clips_seguidos + 1
             if self.sin_clips_seguidos >= 3:
-                publicar.telegram("Bot Alofoke: van 3 horas seguidas sin clips buenos. Revisa los "
+                publicar.telegram("Bot Alofoke: van 3 segmentos seguidos sin clips nuevos. Revisa los "
                                   "registros en Actions por si la IA o la transcripción fallan.",
                                   clave="sin_clips", cada_min=180)
             self.podar_cola()
@@ -202,16 +202,25 @@ class Bot:
                 indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
                 ruta_render = os.path.join(TRABAJO, clip["nombre"] + "-avatar-final.mp4")
                 try:
-                    guion = avatar.guion(clip, video=ruta_base, indice=indice)
-                    if not guion:
-                        self.cola.pop(0)
-                        cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
-                        if os.path.exists(ruta_base): os.remove(ruta_base)
-                        print("[avatar] sin comentario sustancial; omitido")
-                        continue
                     fecha_vestuario = ahora().date()
-                    avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario, excepcional=clip.get("excepcional",False) and clip["puntaje"]>=9, titulo=clip["titulo"])
+                    try:
+                        guion = avatar.guion(clip, video=ruta_base, indice=indice)
+                    except avatar.ContenidoNoApto:
+                        raise
+                    except Exception as e:
+                        print('[avatar] guion no disponible:', type(e).__name__)
+                        guion = None
+                    try:
+                        avatar.combinar(ruta_base, guion, ruta_render, indice, fecha=fecha_vestuario, excepcional=True, titulo=clip['titulo'])
+                    except Exception as e:
+                        print('[avatar] reintento en silencio:', type(e).__name__)
+                        avatar.combinar(ruta_base, None, ruta_render, indice, fecha=fecha_vestuario, excepcional=True, titulo=clip['titulo'])
                     ruta = ruta_render
+                except avatar.ContenidoNoApto:
+                    self.cola.pop(0)
+                    cola.borrar(clip['nombre'] + '.mp4', clip['nombre'] + '.json')
+                    print('[avatar] descartado por contenido inseguro')
+                    continue
                 except avatar.DuracionInvalida as e:
                     print(f"[avatar] descartado por duración: {e}")
                     self.cola.pop(0)
@@ -225,7 +234,7 @@ class Bot:
                 if ahora().date() != fecha_vestuario or not self.puede_publicar(pagina):
                     if os.path.exists(ruta_render): os.remove(ruta_render)
                     continue
-            etiqueta = "\nComentario de avatar IA." if config.AVATAR_ACTIVO and clip.get("avatar_pendiente") else ""
+            etiqueta = "\nAvatar IA." if config.AVATAR_ACTIVO and clip.get("avatar_pendiente") else ""
             intento_ts = time.time()
             try:
                 if config.MODO_PRUEBA:
