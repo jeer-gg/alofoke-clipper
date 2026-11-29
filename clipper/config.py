@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 
 def _str(nombre, defecto):
-    return os.getenv(nombre) or defecto
+    return (os.getenv(nombre) or "").strip() or defecto
 
 
 def _int(nombre, defecto):

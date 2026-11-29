@@ -1,17 +1,28 @@
 """Transcripción con Whisper (sensible a la voz baja) y medición de volumen."""
 import wave
+from functools import lru_cache
 
 import numpy as np
 
 from . import config
 
 
-def transcribir(wav):
-    """Lista de segmentos: {inicio, fin, texto, palabras:[{inicio, fin, texto}]}."""
+@lru_cache(maxsize=1)
+def preparar_modelo():
+    """Carga el modelo una vez y falla antes de iniciar la grabación."""
     from faster_whisper import WhisperModel
     import os
-    modelo = WhisperModel(config.WHISPER_MODELO, device="cpu", compute_type="int8",
+    nombre = config.WHISPER_MODELO.strip() or "small"
+    print(f"[analisis] cargando Whisper: {nombre!r}")
+    modelo = WhisperModel(nombre, device="cpu", compute_type="int8",
                           cpu_threads=os.cpu_count() or 4)
+    print("[analisis] Whisper listo")
+    return modelo
+
+
+def transcribir(wav):
+    """Lista de segmentos: {inicio, fin, texto, palabras:[{inicio, fin, texto}]} ."""
+    modelo = preparar_modelo()
     segmentos, _ = modelo.transcribe(wav, language="es", word_timestamps=True,
                                      vad_filter=True, beam_size=1,
                                      vad_parameters={"threshold": 0.3, "min_silence_duration_ms": 700})

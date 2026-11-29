@@ -291,6 +291,8 @@ class Bot:
             SEG_DIR, fin, avisar=lambda t: publicar.telegram(t, clave="directo_caido", cada_min=60))
         grabador.iniciar()
         hechos = set()
+        segmentos_ok = 0
+        segmentos_fallidos = 0
         tiempo_proceso = 0.0  # cuánto tardó el último pedazo
         while True:
             try:
@@ -320,11 +322,17 @@ class Bot:
                     t0 = time.time()
                     try:
                         self.procesar_segmento(a)
+                        segmentos_ok += 1
+                        resultado_segmento = "procesamiento sin excepción"
                     except Exception as e:
+                        segmentos_fallidos += 1
+                        resultado_segmento = "fallido"
                         print("[main] falló el pedazo:", e)
                         traceback.print_exc()
+                        publicar.telegram("Bot Alofoke: fallo al procesar un segmento. Revisa Actions.",
+                                          clave="fallo_segmento", cada_min=60)
                     tiempo_proceso = time.time() - t0
-                    print(f"[main] pedazo listo en {tiempo_proceso / 60:.1f} min")
+                    print(f"[main] pedazo {resultado_segmento} en {tiempo_proceso / 60:.1f} min")
                     hechos.add(a)
                     if os.path.exists(a):
                         os.remove(a)
@@ -346,11 +354,23 @@ class Bot:
                    f"{self.total_24h()} publicados en 24 h entre {len(config.FB_PAGINAS)} páginas.")
         print("[main]", resumen)
         publicar.telegram("Bot Alofoke: " + resumen)
+        print(f"[main] segmentos sin excepción: {segmentos_ok}; fallidos: {segmentos_fallidos}")
+        if segmentos_fallidos and not segmentos_ok:
+            publicar.telegram("Bot Alofoke: todos los segmentos procesados fallaron. Revisa Actions.")
+            raise RuntimeError("Todos los segmentos procesados fallaron")
 
 
 if __name__ == "__main__":
     os.makedirs(TRABAJO, exist_ok=True)
     try:
+        try:
+            analisis.preparar_modelo()
+        except Exception:
+            try:
+                publicar.telegram("Bot Alofoke: Whisper no pudo iniciar. Turno detenido antes de grabar.")
+            except Exception:
+                print("[main] no se pudo enviar alerta de Whisper")
+            raise
         Bot().correr()
     finally:
         shutil.rmtree(TRABAJO, ignore_errors=True)
