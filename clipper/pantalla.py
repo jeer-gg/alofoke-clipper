@@ -9,15 +9,14 @@ def ff(*args):
     subprocess.run(['ffmpeg','-y','-hide_banner','-loglevel','error','-filter_threads','2','-filter_complex_threads','2',*map(str,args)],check=True,timeout=300)
 
 def _panel(src, w, h, tag):
-    return (f'{src}setsar=1,split=2[{tag}bg][{tag}fg];'
-            f'[{tag}bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=22,eq=brightness=-0.20[{tag}b];'
-            f'[{tag}fg]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2[{tag}f];'
-            f'[{tag}b][{tag}f]overlay=(W-w)/2:(H-h)/2,setsar=1[{tag}]')
+    # Cover: sin relleno ni deformación; recorte centrado de la escena ya reencuadrada.
+    return (f'{src}scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,'
+            f'crop={w}:{h},setsar=1[{tag}]')
 
 def panel_avatar(src,w,h,tag):
-    # Recorte de cámara desde arriba: llena el panel sin estirar ni duplicar fondo.
-    # El margen superior de los retratos está diseñado para conservar la cabeza.
-    return _panel(src,w,h,tag)
+    # Retratos horizontales: recorte superior leve, preserva cabeza y hombros.
+    return (f'{src}scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,'
+            f'crop={w}:{h}:(iw-ow)/2:0,setsar=1[{tag}]')
 
 
 def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):
@@ -33,7 +32,7 @@ def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):
     filters=top+';'+bottom+f";[b]drawtext=fontfile={FONT}:text='AVATAR IA':fontsize=20:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=7:x=16:y=16[b2];{tlabel}[b2]vstack=inputs=2,fps={FPS},setsar=1,format=yuv420p[v]"
     # Las imágenes se leen en bucle; el clip de diálogo conserva su duración original.
     args=['-ss',max(0,float(inicio)),'-i',clip] if not comentario else ['-loop','1','-framerate',FPS,'-i',clip]
-    args += ['-i',avatar] if comentario else ['-loop','1','-framerate',FPS,'-i',avatar]
+    args += ['-loop','1','-framerate',FPS,'-i',avatar] if Path(avatar).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else ['-i',avatar]
     args += ['-ss',0 if comentario else max(0,float(inicio)),'-i',audio]
     ff(*args,'-filter_complex',filters,'-map','[v]','-map','2:a:0','-t',duracion,'-af','aresample=48000,apad','-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-c:a','aac','-ar','48000','-ac','2','-movflags','+faststart',salida)
 
