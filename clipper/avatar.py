@@ -122,7 +122,7 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
     if not foto.is_file(): raise RuntimeError(f'Falta retrato realista: {foto.name}')
     with Image.open(foto) as im:
         fw,fh=im.size
-    print(f'[avatar] panoramico-v2: {foto.name} {fw}x{fh}',flush=True)
+    print(f'[avatar] avatar-natural (sin deformacion corporal): {foto.name} {fw}x{fh}',flush=True)
     if fw/fh < 1.5: raise RuntimeError('Retrato no horizontal: '+foto.name)
     if not python.is_file() or not (root/'inference.py').is_file(): raise RuntimeError('SadTalker no instalado; ejecutar scripts/setup_sadtalker.sh')
     with tempfile.TemporaryDirectory(prefix='sad-',dir=carpeta) as result:
@@ -134,9 +134,8 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
         vw,vh=editar.tamano_video(str(videos[0]))
         print(f'[avatar] SadTalker full: {vw}x{vh}',flush=True)
         if abs(vw/vh-fw/fh)>0.09: raise RuntimeError('SadTalker no conservó la proporción del retrato; no se publicará un recorte cuadrado')
-        from .movimiento import animar
-        corporal=result/'corporal.mp4'
-        animar(videos[0],normal,corporal,emocion)
+        # SadTalker --still: sin deformación artificial del torso ni del fondo.
+        corporal=videos[0]
         # Plano horizontal a sangre: conserva proporciones y prioriza cabeza y hombros.
         from .pantalla import panel_avatar, BOTTOM
         layout=panel_avatar('[0:v]',W,BOTTOM,'v')+f';[v]fps={FPS},format=yuv420p[out]'
