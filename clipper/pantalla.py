@@ -29,7 +29,7 @@ def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):
     top = _panel('[0:v]', W, TOP, 't')
     bottom=panel_avatar('[1:v]',W,BOTTOM,'b')
     tlabel='[t]'
-    filters=top+';'+bottom+f";[b]drawtext=fontfile={FONT}:text='AVATAR IA':fontsize=20:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=7:x=16:y=16[b2];{tlabel}[b2]vstack=inputs=2,fps={FPS},setsar=1,format=yuv420p[v]"
+    filters=top+';'+bottom+f";{tlabel}[b]vstack=inputs=2,fps={FPS},setsar=1,format=yuv420p[v]"
     # Las imágenes se leen en bucle; el clip de diálogo conserva su duración original.
     args=['-ss',max(0,float(inicio)),'-i',clip] if not comentario else ['-loop','1','-framerate',FPS,'-i',clip]
     args += ['-loop','1','-framerate',FPS,'-i',avatar] if Path(avatar).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else ['-i',avatar]
