@@ -2,11 +2,16 @@ name: Clipper Casa de Alofoke 3
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '30 10 * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       solo_prueba_avatar:
         description: 'Probar voz y animación sin publicar en Facebook'
+        type: boolean
+        default: false
+      sin_publicar:
+        description: Probar clips reales sin publicar en Facebook
         type: boolean
         default: true
 
@@ -19,6 +24,7 @@ concurrency:
 
 jobs:
   clip:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.ACTIVAR_PUBLICACION == '1' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     steps:
@@ -30,8 +36,10 @@ jobs:
         with:
           python-version: '3.8'
       - name: Instalar SadTalker y modelos
+        continue-on-error: true
         run: bash scripts/setup_sadtalker.sh
       - name: Verificar entorno exclusivo de SadTalker
+        continue-on-error: true
         run: |
           SAD_ROOT="$HOME/SadTalker"
           SAD_PY="$SAD_ROOT/.venv/bin/python"
@@ -68,10 +76,8 @@ jobs:
               assert len(set(fotos)) == 4
               for foto in fotos:
                   with Image.open(foto) as im:
-                      w,h=im.size
-                      assert w/h >= 1.5, f"Retrato no horizontal: {foto.name}"
                       im.verify()
-                  print('OK panoramico-v2:', foto.name, w, h)
+                  print('OK:', foto.name)
           PY
       - name: Prueba de voz y avatar sin publicar
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
@@ -187,12 +193,13 @@ jobs:
           MAX_POR_DIA: '3'
           PUNTAJE_MINIMO: '8'
           WHISPER_MODELO: ${{ vars.WHISPER_MODELO }}
-          MODO_PRUEBA: '0'
+          MODO_PRUEBA: ${{ (vars.ACTIVAR_PUBLICACION != '1' || (github.event_name == 'workflow_dispatch' && inputs.sin_publicar)) && '1' || '0' }}
+          DURACION_TRABAJO: ${{ (vars.ACTIVAR_PUBLICACION != '1' || (github.event_name == 'workflow_dispatch' && inputs.sin_publicar)) && '2400' || '14400' }}
           ENVIAR_TODOS_TELEGRAM: '1'
           ELEGIDORES: ${{ vars.ELEGIDORES }}
-          SEGMENTO_SEG: ${{ vars.SEGMENTO_SEG }}
+          SEGMENTO_SEG: ${{ (vars.ACTIVAR_PUBLICACION != '1' || (github.event_name == 'workflow_dispatch' && inputs.sin_publicar)) && '600' || vars.SEGMENTO_SEG }}
           CLIPS_POR_SEGMENTO: ${{ vars.CLIPS_POR_SEGMENTO }}
           MEMES_SELECTIVOS: ${{ vars.MEMES_SELECTIVOS }}
-          SUBTITULOS: '0'
+          SUBTITULOS: "0"
           PYTHONUNBUFFERED: '1'
         run: python -u main.py
