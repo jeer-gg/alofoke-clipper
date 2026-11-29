@@ -17,8 +17,7 @@ def _panel(src, w, h, tag):
 def panel_avatar(src,w,h,tag):
     # Recorte de cámara desde arriba: llena el panel sin estirar ni duplicar fondo.
     # El margen superior de los retratos está diseñado para conservar la cabeza.
-    return (f'{src}setsar=1,scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,'
-            f'crop={w}:{h}:(iw-ow)/2:(ih-oh)/2,setsar=1[{tag}]')
+    return _panel(src,w,h,tag)
 
 
 def segmento(clip, avatar, audio, salida, duracion, inicio=0, comentario=False):

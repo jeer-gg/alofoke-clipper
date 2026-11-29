@@ -13,4 +13,4 @@ class SeleccionTests(unittest.TestCase):
             self.assertEqual(elegir.elegir([],[],[],100),[])
             c.assert_not_called()
     def test_prompt(self):
-        self.assertIn('al menos 7', elegir._armar_prompt([],[],600))
+        self.assertIn('al menos 8', elegir._armar_prompt([],[],600))

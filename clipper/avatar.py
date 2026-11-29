@@ -34,7 +34,8 @@ def guion(clip, segmentos=None, video=None, indice=0):
             r=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-ss',str(dur*p),'-i',str(video),'-frames:v','1','-vf','scale=480:-2','-f','image2pipe','-vcodec','mjpeg','-threads','1','-'],capture_output=True,timeout=25)
             if r.returncode==0 and r.stdout: partes.extend([{'text':f'Muestra en segundo {dur*p:.1f}'},{'inlineData':{'mimeType':'image/jpeg','data':base64.b64encode(r.stdout).decode()}}])
     try:
-        g=json.loads(consulta(config.GEMINI_MODELO,partes,{'responseMimeType':'application/json','temperature':.55})[0]['text'])
+        from . import elegir
+        g=json.loads(consulta(elegir._gemini_modelo_activo or config.GEMINI_MODELO,partes,{'responseMimeType':'application/json','temperature':.55})[0]['text'])
     except Exception:
         from .openai_respaldo import texto_json
         g=texto_json(partes)
@@ -48,7 +49,7 @@ def guion(clip, segmentos=None, video=None, indice=0):
 
 def _voz_gemini(texto,destino,indice=0,emocion='pensativo'):
     nombre,voice,estilo,_=PERFILES[indice%4]
-    modelo=os.getenv('GEMINI_TTS_MODELO') or 'gemini-2.5-flash-preview-tts'
+    modelo=(os.getenv('GEMINI_TTS_MODELO') or '').strip() or 'gemini-2.5-flash-preview-tts'
     prompt=f'Lee exclusivamente el texto entre comillas, sin añadir palabras. Voz de comentarista {nombre}, español dominicano natural, {estilo}, emoción {emocion}, ritmo conversacional y pausas naturales. Texto: '+json.dumps(texto,ensure_ascii=False)
     partes=consulta(modelo,[{'text':prompt}],{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'prebuiltVoiceConfig':{'voiceName':voice}}}})
     audio=next((p['inlineData'] for p in partes if 'inlineData' in p and p['inlineData'].get('mimeType','').lower().startswith('audio/')),None)
@@ -159,11 +160,11 @@ def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional
     with tempfile.TemporaryDirectory(prefix='avatar-') as tmp:
         tmp=Path(tmp)
         limite=60
-        if dur>limite: raise DuracionInvalida('Fuente supera 60 segundos')
+        if dur>limite+.05: raise DuracionInvalida('Fuente supera 60 segundos')
         audios={}
         claves=[]
         total=dur
-        for k in ('opinion','intro'):
+        for k in ('opinion',):
             if not g or not g.get(k) or total>=59.5: continue
             wav=tmp/(k+'.wav')
             try:
@@ -203,6 +204,6 @@ def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional
         else:
             shutil.copyfile(unido,salida)
         final=editar.duracion(str(salida))
-        if not 1 <= final <= limite+.05 or abs(final-total)>.45:
+        if not 1 <= final <= limite+.15 or abs(final-total)>.45:
             Path(salida).unlink(missing_ok=True)
             raise DuracionInvalida(f'Reel final {final:.2f}s fuera de rango o incompleto')

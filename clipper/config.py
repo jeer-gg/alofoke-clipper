@@ -5,7 +5,10 @@ from zoneinfo import ZoneInfo
 
 
 def _str(nombre, defecto):
-    return (os.getenv(nombre) or "").strip() or defecto
+    valor = os.getenv(nombre, "")
+    for c in ("\u200b", "\u200c", "\u200d", "\ufeff", "\u2060"):
+        valor = valor.replace(c, "")
+    return valor.strip() or defecto
 
 
 def _int(nombre, defecto):
@@ -18,38 +21,44 @@ def _int(nombre, defecto):
 # --- Fuente ---
 # URL del directo. "/live" siempre apunta a la transmisión activa del canal.
 CANAL_LIVE_URL = _str("CANAL_LIVE_URL", "https://www.youtube.com/@AlofokeRadioShow/live")
-SEGMENTO_SEG = _int("SEGMENTO_SEG", 3600)          # pedazos de 1 hora = 1 consulta de IA por hora (24 al día)
+SEGMENTO_SEG = _int("SEGMENTO_SEG", 600)          # fragmentos de 10 minutos
 DURACION_TRABAJO = _int("DURACION_TRABAJO", 14400)  # cada turno graba 4 horas y le pasa el relevo al siguiente
 YT_COOKIES = os.getenv("YT_COOKIES", "")           # contenido de cookies.txt si YouTube bloquea
+
+# Carpeta pública de Google Drive con tus grabaciones de pantalla del directo.
+# Si está puesta, el bot usa esos videos en lugar de grabar YouTube.
+DRIVE_CARPETA = os.getenv("DRIVE_CARPETA", "").strip()
+FUENTE = "drive" if DRIVE_CARPETA else "youtube"
 
 # --- Transcripción ---
 WHISPER_MODELO = _str("WHISPER_MODELO", "small")  # tiny | base | small
 
 # --- Clips ---
-CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 22)
+CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 25)
 CLIP_MAX_SEG = 60
-CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 15)  # máximo de clips por cada pedazo
+CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 5)  # máximo de clips por cada pedazo
 PUNTAJE_MINIMO = max(8, min(10, _int("PUNTAJE_MINIMO", 8)))         # 1-10; debajo de esto no se publica
 ZOOM = float(_str("ZOOM", "0.75"))            # fracción del ancho original que se conserva
 
 # --- Publicación ---
 ZONA = ZoneInfo("America/Santo_Domingo")
-MAX_POR_DIA = max(0, min(3, _int("MAX_POR_DIA", 3)))  # tope de 3 por página por día local
+MAX_POR_DIA = min(3, max(0, _int("MAX_POR_DIA", 3)))              # por página: Meta permite 30 Reels por API cada 24 h
 HORA_INICIO = _int("HORA_INICIO", 7)               # publica desde las 7 a.m.
-HORA_FIN = _int("HORA_FIN", 24)                    # hasta medianoche
-MIN_ENTRE_POSTS = _int("MIN_ENTRE_POSTS", 25)      # minutos mínimos entre Reels
-MAX_COLA = _int("MAX_COLA", 80)                    # clips guardados como máximo
-MAX_EDAD_HORAS = _int("MAX_EDAD_HORAS", 10)        # un clip más viejo ya no es noticia
+HORA_FIN = _int("HORA_FIN", 23)                    # hasta medianoche
+MIN_ENTRE_POSTS = _int("MIN_ENTRE_POSTS", 30)      # minutos mínimos entre Reels
+MAX_COLA = _int("MAX_COLA", 200)                    # clips guardados como máximo
+MAX_EDAD_HORAS = min(24, max(1, _int("MAX_EDAD_HORAS", 24)))        # un clip más viejo ya no es noticia
 HASHTAGS = _str("HASHTAGS", "#LaCasaDeAlofoke3 #Alofoke #LaCasaDeAlofoke #RepublicaDominicana")
 
-ENVIAR_TODOS_TELEGRAM = _str("ENVIAR_TODOS_TELEGRAM", "0") == "1"  # 1 = te manda TODOS los clips (para TikTok/IG a mano)
+ENVIAR_TODOS_TELEGRAM = _str("ENVIAR_TODOS_TELEGRAM", "1") == "1"  # 1 = te manda TODOS los clips (para TikTok/IG a mano)
 
 # --- Quién elige los momentos (en orden; si uno falla o se agota, pasa al siguiente).
 # Por ahora solo Gemini gratis y Codex (ChatGPT Plus). Para sumar Claude cuando se renueve
 # su límite, pon la variable ELEGIDORES = gemini,codex,claude
 ELEGIDORES = [x.strip() for x in _str("ELEGIDORES", "gemini,codex").split(",") if x.strip()]
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODELO = _str("GEMINI_MODELO", "gemini-2.5-flash")
+GEMINI_MODELO = _str("GEMINI_MODELO", "gemini-3.5-flash-lite")
+GEMINI_ALTERNATIVOS = [x.strip() for x in _str("GEMINI_ALTERNATIVOS", "gemini-3.8-flash,gemini-2.5-flash").split(",") if x.strip()]
 
 # --- Credenciales ---
 # Páginas donde publica. Secreto FB_PAGINAS en formato JSON, por ejemplo:
@@ -71,6 +80,9 @@ def _paginas():
 
 
 FB_PAGINAS = _paginas()
+# IDs únicos; conservar el orden del secreto para asignar los horarios.
+FB_PAGINAS = list({str(p["id"]).strip(): p for p in reversed(FB_PAGINAS)}.values())[::-1][:4]
+
 
 # El repositorio es público y sus registros también: GitHub oculta cada token individual.
 if os.getenv("GITHUB_ACTIONS"):
@@ -80,8 +92,15 @@ GRAPH_VERSION = _str("GRAPH_VERSION", "v21.0")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 REPO = os.getenv("GITHUB_REPOSITORY", "")
-MODO_PRUEBA = os.getenv("MODO_PRUEBA", "0") == "1"  # 1 = no publica, solo manda por Telegram
+MODO_PRUEBA = _str("MODO_PRUEBA", "0") == "1"  # 1 = no publica, solo manda por Telegram
+
+# Subtítulos discretos opcionales (0 = estilo limpio).
+SUBTITULOS = _str("SUBTITULOS", "0") == "1"
+
+print("[config] Versión: V7-recuperacion-original")
+print(f"[config] Whisper: {WHISPER_MODELO}; paginas: {len(FB_PAGINAS)}; maximo por pagina: {MAX_POR_DIA}; cola: {MAX_COLA}; edad: {MAX_EDAD_HORAS}h")
+
+for _i, _pagina in enumerate(FB_PAGINAS):
+    print(f"[config] Página {_i+1}: {_pagina.get('nombre', 'Página')}; horas: {((8,12,18),(9,13,19),(10,14,20),(11,15,21))[_i]}")
 
 AVATAR_ACTIVO = _str("AVATAR_ACTIVO", "1") == "1"
-
-GEMINI_ALTERNATIVOS = [x.strip() for x in _str("GEMINI_ALTERNATIVOS", "").split(",") if x.strip()]
