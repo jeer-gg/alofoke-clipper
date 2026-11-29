@@ -1,1 +1,51 @@
+name: Prueba de navegador Chromium
 
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar Playwright
+        run: |
+          python -m pip install playwright
+
+      - name: Instalar Chromium
+        run: |
+          python -m playwright install --with-deps chromium
+
+      - name: Probar navegador
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page(
+                  viewport={"width": 1920, "height": 1080}
+              )
+              page.goto("https://example.com")
+              page.screenshot(path="prueba.png")
+              print("Navegador funcionando correctamente")
+              print(page.title())
+              browser.close()
+          PY
+
+      - name: Guardar captura
+        uses: actions/upload-artifact@v4
+        with:
+          name: prueba-navegador
+          path: prueba.png
