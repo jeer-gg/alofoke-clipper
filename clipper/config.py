@@ -46,7 +46,7 @@ MAX_POR_DIA = min(3, max(0, _int("MAX_POR_DIA", 3)))              # por página:
 HORA_INICIO = _int("HORA_INICIO", 7)               # publica desde las 7 a.m.
 HORA_FIN = _int("HORA_FIN", 23)                    # hasta medianoche
 MIN_ENTRE_POSTS = _int("MIN_ENTRE_POSTS", 30)      # minutos mínimos entre Reels
-MAX_COLA = _int("MAX_COLA", 200)                    # clips guardados como máximo
+MAX_COLA = min(100, max(1, _int("MAX_COLA", 100)))                    # clips guardados como máximo
 MAX_EDAD_HORAS = min(24, max(1, _int("MAX_EDAD_HORAS", 24)))        # un clip más viejo ya no es noticia
 HASHTAGS = _str("HASHTAGS", "#LaCasaDeAlofoke3 #Alofoke #LaCasaDeAlofoke #RepublicaDominicana")
 
@@ -94,10 +94,12 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 REPO = os.getenv("GITHUB_REPOSITORY", "")
 MODO_PRUEBA = _str("MODO_PRUEBA", "0") == "1"  # 1 = no publica, solo manda por Telegram
 
+ACTIVAR_PUBLICACION = _str("ACTIVAR_PUBLICACION", "0") == "1"
+
 # Subtítulos discretos opcionales (0 = estilo limpio).
 SUBTITULOS = _str("SUBTITULOS", "0") == "1"
 
-print("[config] Versión: V8-audiovisual")
+print("[config] Versión: V9-reserva-24h")
 print(f"[config] Whisper: {WHISPER_MODELO}; paginas: {len(FB_PAGINAS)}; maximo por pagina: {MAX_POR_DIA}; cola: {MAX_COLA}; edad: {MAX_EDAD_HORAS}h")
 
 for _i, _pagina in enumerate(FB_PAGINAS):

@@ -1,10 +1,10 @@
 """Bot clipper 24/7 de La Casa de Alofoke 3.
 
-Cada turno de GitHub Actions graba el directo SIN PARAR durante 4 horas, en pedazos de 1 hora.
+Cada turno de GitHub Actions intenta grabar el directo durante 4 horas, en fragmentos configurables.
 Mientras graba, procesa cada pedazo terminado:
   transcribe -> la IA elige los momentos -> edita Reels 9:16 -> cola -> publica el mejor cuando toca.
 Al final del turno, los pedazos que no alcanzó a procesar se le entregan al siguiente turno,
-que ya está en fila. Así no hay huecos en la grabación."""
+cuando GitHub inicia el siguiente turno. Pueden existir huecos entre turnos o por desconexiones."""
 import glob
 import hashlib
 import uuid
@@ -26,6 +26,16 @@ SOLAPE_SEG = 90  # se repiten los últimos 90 s de la hora anterior para no part
 
 def ahora():
     return datetime.now(config.ZONA)
+
+
+def fecha_captura(original, fin, solape, ahora_ts):
+    """Marca aproximada de captura, no del render; evita rejuvenecer pendientes."""
+    import re
+    m = re.fullmatch(r"seg_(\d+)_[a-f0-9]+_(\d+)\.ts", os.path.basename(original))
+    if m:
+        return min(ahora_ts, int(m[1]) + int(m[2])*config.SEGMENTO_SEG + max(0, fin-solape))
+    m = re.match(r"seg_(\d+)_", os.path.basename(original))
+    return min(ahora_ts, int(m[1])+max(0, fin-solape)) if m else ahora_ts
 
 
 def descripcion(clip):
@@ -62,6 +72,7 @@ class Bot:
         self.fallos_segmentos = 0
         self.fallos_consecutivos = 0
         self.segmentos_ok = 0
+        self.podar_cola()
 
     # ---------- producción ----------
     def _unir_con_previa(self, video):
@@ -163,7 +174,7 @@ class Bot:
                     continue
                 with open(salida, "rb") as f:
                     clip["sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
-                clip.update({"nombre": nombre, "creado": sello})
+                clip.update({"nombre": nombre, "creado": fecha_captura(original, clip["fin"], solape, sello)})
                 meta = os.path.join(TRABAJO, nombre + ".json")
                 with open(meta, "w") as f:
                     json.dump(clip, f, ensure_ascii=False)
@@ -259,7 +270,7 @@ class Bot:
             avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'])
 
     def intentar_publicar(self):
-        if config.MODO_PRUEBA:
+        if config.MODO_PRUEBA or not config.ACTIVAR_PUBLICACION:
             return
         # Recorre las páginas: a cada una le toca el mejor clip que quede (nunca el mismo).
         for pagina in config.FB_PAGINAS:
@@ -269,10 +280,10 @@ class Bot:
             if not self.cola:
                 return
             ajustes, _ = aprendizaje.perfil(self.estado, pagina["id"])
-            self.cola.sort(key=lambda c: (-aprendizaje.prioridad(c, ajustes), -c["creado"]))
+            self.cola.sort(key=lambda c: (-c["puntaje"], -c["creado"], -aprendizaje.prioridad(c, ajustes)))
             compatibles = [c for c in self.cola if c.get("base_v7") and c.get("sin_gancho_superior") == bool(config.AVATAR_ACTIVO)]
             if not compatibles:
-                print("[main] cola anterior conservada; esperando candidatos V7")
+                print("[main] cola anterior conservada; esperando candidatos compatibles")
                 continue
             clip = compatibles[0]
             ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \
@@ -416,6 +427,8 @@ class Bot:
         tiempo_proceso = 0.0  # cuánto tardó el último pedazo
         while True:
             try:
+                # Revisar la ventana antes de empezar un análisis potencialmente largo.
+                self.intentar_publicar()
                 archivos = sorted(glob.glob(os.path.join(SEG_DIR, "seg_*.ts")))
                 grabando = grabador.vivo()
                 # El último pedazo se sigue grabando; solo se procesan los cerrados.
@@ -429,12 +442,8 @@ class Bot:
                         print(f"[main] entregué {len(entregados)} pedazos al siguiente turno")
                     break
 
-                if len(listos) > 3:  # muy atrasado: salta lo más viejo
-                    for a in listos[:-3]:
-                        print("[main] me atrasé, salto", os.path.basename(a))
-                        hechos.add(a)
-                        os.remove(a)
-                    listos = listos[-3:]
+                if len(listos) > 3:
+                    print(f"[main] atraso: {len(listos)} fragmentos; se conservan para procesar o relevar")
 
                 # Solo empieza un pedazo si le da tiempo de terminarlo antes del cierre.
                 if listos and time.time() + tiempo_proceso * 1.15 < fin:

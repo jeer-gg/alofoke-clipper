@@ -23,5 +23,5 @@ class TestReparto(unittest.TestCase):
         import os, json, subprocess, sys
         paginas = [dict(nombre=f"p{i}", id=str(i), token="ficticio") for i in range(1,5)]
         env = dict(os.environ, FB_PAGINAS=json.dumps(paginas), MAX_COLA="")
-        salida = subprocess.check_output([sys.executable, "-c", "from clipper import config; assert len(config.FB_PAGINAS)==4; assert config.MAX_COLA==200; assert [p['id'] for p in config.FB_PAGINAS]==['1','2','3','4']"], env=env, text=True)
+        salida = subprocess.check_output([sys.executable, "-c", "from clipper import config; assert len(config.FB_PAGINAS)==4; assert config.MAX_COLA==100; assert [p['id'] for p in config.FB_PAGINAS]==['1','2','3','4']"], env=env, text=True)
         self.assertIn("horas: (11, 15, 21)", salida)
