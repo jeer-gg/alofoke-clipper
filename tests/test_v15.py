@@ -34,5 +34,18 @@ class AportaValor(unittest.TestCase):
         self.assertEqual(g["intro"], "Ayer juro que no la nominaba")
 
 
+class AvisoIA(unittest.TestCase):
+    def test_nota_al_final(self):
+        import main
+        from clipper import config
+        clip = {"titulo": "JURO QUE NO", "descripcion": "Contexto. ¿Que opinas?"}
+        with patch.object(config, "AVATAR_ACTIVO", True):
+            d = main.descripcion(clip)
+        self.assertTrue(d.endswith(main.NOTA_IA))
+        self.assertTrue(d.startswith("JURO QUE NO"))
+        with patch.object(config, "AVATAR_ACTIVO", False):
+            self.assertNotIn(main.NOTA_IA, main.descripcion(clip))
+
+
 if __name__ == "__main__":
     unittest.main()

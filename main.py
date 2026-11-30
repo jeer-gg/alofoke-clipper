@@ -38,8 +38,13 @@ def fecha_captura(original, fin, solape, ahora_ts):
     return min(ahora_ts, int(m[1])+max(0, fin-solape)) if m else ahora_ts
 
 
+NOTA_IA = "Comentarista virtual creado con IA."
+
+
 def descripcion(clip):
-    return f"{clip['titulo']}\n\n{clip['descripcion']}\n\n{config.HASHTAGS}".strip()
+    texto = f"{clip['titulo']}\n\n{clip['descripcion']}\n\n{config.HASHTAGS}".strip()
+    # Aviso de contenido con IA: al final de la descripción, después de los hashtags.
+    return f"{texto}\n\n{NOTA_IA}" if config.AVATAR_ACTIVO else texto
 
 
 def _ffmpeg(*args):
