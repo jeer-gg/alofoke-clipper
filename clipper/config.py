@@ -100,10 +100,10 @@ ACTIVAR_PUBLICACION = _str("ACTIVAR_PUBLICACION", "0") == "1"
 # Subtítulos discretos opcionales (0 = estilo limpio).
 SUBTITULOS = _str("SUBTITULOS", "0") == "1"
 
-print("[config] Versión: V13-gancho-visual")
+print("[config] Versión: V14-horarios-dinamicos")
 print(f"[config] Whisper: {WHISPER_MODELO}; paginas: {len(FB_PAGINAS)}; maximo por pagina: {MAX_POR_DIA}; cola: {MAX_COLA}; edad: {MAX_EDAD_HORAS}h")
 
 for _i, _pagina in enumerate(FB_PAGINAS):
-    print(f"[config] Página {_i+1}: {_pagina.get('nombre', 'Página')}; horas: {((8,12,18),(9,13,19),(10,14,20),(11,15,21))[_i]}")
+    print(f"[config] Página {_i+1}: {_pagina.get('nombre', 'Página')}; horarios dinámicos RD")
 
 AVATAR_ACTIVO = _str("AVATAR_ACTIVO", "1") == "1"

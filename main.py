@@ -248,7 +248,7 @@ class Bot:
             return False
         if len(p["publicaciones"]) >= config.MAX_POR_DIA:
             return False
-        return t - max(p["publicaciones"], default=0) >= config.MIN_ENTRE_POSTS * 60
+        return reparto.intervalo_permitido(self.estado, pagina["id"], t, config.MIN_ENTRE_POSTS)
 
     def total_24h(self):
         return sum(len(self._pagina(pg["id"])["publicaciones"]) for pg in config.FB_PAGINAS)
@@ -476,11 +476,18 @@ class Bot:
                 SEG_DIR, fin, avisar=lambda t: publicar.telegram(t, clave="directo_caido", cada_min=60))
             print("[main] fuente: directo de YouTube")
         grabador.iniciar()
+        dia_plan = None
         completos = getattr(grabador, "archivos_completos", False)
         hechos = set()
         tiempo_proceso = 0.0  # cuánto tardó el último pedazo
         while True:
             try:
+                fecha_local = ahora()
+                if fecha_local.date() != dia_plan:
+                    dia_plan = fecha_local.date()
+                    for i, pg in enumerate(config.FB_PAGINAS):
+                        horas = ", ".join(f"{h:02d}:{m:02d}" for h, m in reparto.horarios_dia(fecha_local, i))
+                        print(f"[horarios] {dia_plan} RD | {pg['nombre']}: {horas}")
                 # Revisar la ventana antes de empezar un análisis potencialmente largo.
                 self.intentar_publicar()
                 archivos = sorted(glob.glob(os.path.join(SEG_DIR, "seg_*.ts")))

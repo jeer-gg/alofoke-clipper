@@ -23,6 +23,7 @@ def rasgos(clip):
 def registrar(estado, reserva, clip):
     reserva['rasgos'] = rasgos(clip)
     reserva['hora'] = datetime.fromtimestamp(reserva['fecha'], config.ZONA).hour
+    reserva['minuto'] = datetime.fromtimestamp(reserva['fecha'], config.ZONA).minute
     reserva['puntaje'] = clip['puntaje']
     reserva['titulo'] = clip.get('titulo','')[:100]
     reserva['duracion_real'] = clip.get('duracion_real',clip.get('fin',0)-clip.get('inicio',0))
