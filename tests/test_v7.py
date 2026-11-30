@@ -28,7 +28,8 @@ class Recuperacion(unittest.TestCase):
             a,b=Path(t)/'a.mp4',Path(t)/'b.mp4'
             subprocess.run(['ffmpeg','-y','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','6','-c:v','libx264','-threads','2','-c:a','aac',str(a)],check=True)
             avatar.combinar(a,None,b,0,titulo='GANCHO DE PRUEBA')
-            self.assertEqual(editar.tamano_video(b),(720,1280))
+            from clipper import pantalla
+            self.assertEqual(editar.tamano_video(b),(pantalla.W,pantalla.H))
             self.assertAlmostEqual(editar.duracion(b),editar.duracion(a),delta=.2)
             r=subprocess.run(['ffprobe','-v','error','-select_streams','a:0','-show_entries','stream=codec_type','-of','csv=p=0',str(b)],capture_output=True,text=True,check=True)
             self.assertIn('audio',r.stdout)

@@ -233,9 +233,11 @@ def marcar_pagina(video, salida, nombre):
         texto = os.path.join(tmp, 'marca.txt')
         with open(texto, 'w', encoding='utf-8') as f:
             f.write(str(nombre).replace('\n', ' ')[:60])
-        filtro = ('drawtext=font=DejaVu Sans:fontcolor=white:fontsize=32:'
-                  f'textfile={texto}:expansion=none:x=36:y=h-th-85:'
-                  'box=1:boxcolor=black@0.65:boxborderw=12')
+        from .pantalla import px
+        filtro = (f'drawtext=font=DejaVu Sans:fontcolor=white:fontsize={px(32)}:'
+                  f'textfile={texto}:expansion=none:x={px(36)}:y=h-th-{px(85)}:'
+                  f'box=1:boxcolor=black@0.65:boxborderw={px(12)}')
         subprocess.run(['ffmpeg','-y','-nostdin','-loglevel','error','-i',video,
                         '-vf',filtro,'-c:v','libx264','-preset','veryfast','-crf','20',
+                        '-g','48','-keyint_min','48','-sc_threshold','0','-maxrate','6M','-bufsize','12M',
                         '-c:a','copy','-movflags','+faststart',salida],check=True,timeout=240)

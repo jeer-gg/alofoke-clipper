@@ -51,7 +51,9 @@ def animar(foto,salida,dur,eventos=None,fps=24):
     im=cv2.imread(str(foto));
     if im is None: raise RuntimeError('Retrato ilegible')
     cv2.setNumThreads(2)
-    h,w=im.shape[:2]; im=cv2.resize(im,(720,round(h*720/w/2)*2),interpolation=cv2.INTER_AREA)
+    from .pantalla import W as ANCHO
+    h,w=im.shape[:2]; im=cv2.resize(im,(ANCHO,round(h*ANCHO/w/2)*2),interpolation=cv2.INTER_AREA if w>=ANCHO else cv2.INTER_LANCZOS4)
+    k=ANCHO/720  # los movimientos se diseñaron en píxeles a 720 de ancho
     h,w=im.shape[:2]
     cara,ojos=detectar(im)
     ev=eventos_validos(eventos,dur)
@@ -66,7 +68,7 @@ def animar(foto,salida,dur,eventos=None,fps=24):
         def gauss(cx,cy,sx,sy): return np.exp(-.5*(((X-cx)/sx)**2+((Y-cy)/sy)**2)).astype(np.float32)
         centro=gauss(x+a*.5,y+b*.47,a*.48,b*.53)
         # La deformación desaparece en los bordes del parche para no mover fondo/torso.
-        edge=np.minimum.reduce([X-x0,x1-1-X,Y-y0,y1-1-Y]); feather=np.clip(edge/12,0,1).astype(np.float32)
+        edge=np.minimum.reduce([X-x0,x1-1-X,Y-y0,y1-1-Y]); feather=np.clip(edge/(12*k),0,1).astype(np.float32)
         eye_masks=[(cx,cy,gauss(cx,cy,s*.36,s*.27)) for cx,cy,s in ojos]
         brow=gauss(x+a*.5,y+b*.27,a*.38,b*.13)
         mouth=[gauss(x+a*p,y+b*.76,a*.12,b*.12) for p in (.31,.69)]
@@ -84,6 +86,7 @@ def animar(foto,salida,dur,eventos=None,fps=24):
                 dy+=brow*(1.8*actividad['sorpresa']-.8*actividad['serio'])
                 dy+=(mouth[0]+mouth[1])*1.6*actividad['alegre']
                 dx+=(mouth[0]-mouth[1])*.65*actividad['alegre']
+                dx=dx*k; dy=dy*k
                 out[y0:y1,x0:x1]=cv2.remap(patch,(X-x0+dx*feather).astype(np.float32),(Y-y0+dy*feather).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT_101)
             else:
                 M=cv2.getRotationMatrix2D((w/2,h/2),.12*math.sin(t*1.3),1.006)

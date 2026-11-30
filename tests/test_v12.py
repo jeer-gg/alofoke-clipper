@@ -1,7 +1,7 @@
 import tempfile, unittest, subprocess
 from pathlib import Path
 from unittest.mock import patch
-from clipper import subtitulos_centrales as s, editar, avatar
+from clipper import subtitulos_centrales as s, editar, avatar, pantalla
 
 class Centrales(unittest.TestCase):
     def segmentos(self):
@@ -12,16 +12,16 @@ class Centrales(unittest.TestCase):
     def test_render(self):
         with tempfile.TemporaryDirectory() as d:
             a,b=Path(d)/'a.mp4',Path(d)/'b.mp4'
-            subprocess.run(['ffmpeg','-y','-loglevel','error','-f','lavfi','-i','color=blue:s=720x1280:r=24','-f','lavfi','-i','sine=frequency=440','-t','6','-c:v','libx264','-threads','2','-c:a','aac',str(a)],check=True)
+            subprocess.run(['ffmpeg','-y','-loglevel','error','-f','lavfi','-i',f'color=blue:s={pantalla.W}x{pantalla.H}:r=24','-f','lavfi','-i','sine=frequency=440','-t','6','-c:v','libx264','-threads','2','-c:a','aac',str(a)],check=True)
             with patch.object(s.analisis,'transcribir',return_value=self.segmentos()),patch.object(s.seguridad_comercial,'revisar',return_value=True):
                 s.aplicar(a,{'transcripcion':'Hola amigos'},b)
-            self.assertEqual(editar.tamano_video(b),(720,1280))
+            self.assertEqual(editar.tamano_video(b),(pantalla.W,pantalla.H))
             self.assertAlmostEqual(editar.duracion(a),editar.duracion(b),delta=.15)
             import cv2, numpy as np
             def frame(p,t):
                 cap=cv2.VideoCapture(str(p)); cap.set(cv2.CAP_PROP_POS_MSEC,t*1000); ok,f=cap.read(); cap.release(); self.assertTrue(ok); return f
-            f=frame(b,4.7); self.assertGreater(np.sum(f[790:896,:,2]>200),100)
-            self.assertEqual(np.sum(f[896:,:,2]>200),0)
+            f=frame(b,4.7); self.assertGreater(np.sum(f[pantalla.px(790):pantalla.TOP,:,2]>200),100)
+            self.assertEqual(np.sum(f[pantalla.TOP:,:,2]>200),0)
             self.assertEqual(np.sum(frame(b,2)[:,:,2]>200),0)
     def test_seguridad(self):
         with tempfile.TemporaryDirectory() as d, patch.object(s.pantalla,'ff'),patch.object(s.analisis,'transcribir',return_value=[{'texto':'Me ofrecieron drogas'}]):

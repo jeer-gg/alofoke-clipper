@@ -50,7 +50,8 @@ def _texto(t):
 
 def escribir_ass(eventos, ruta):
     from PIL import ImageFont
-    font=ImageFont.truetype(pantalla.FONT,34)
+    base=pantalla.px(34); minimo=pantalla.px(16); margen=pantalla.px(90)
+    font=ImageFont.truetype(pantalla.FONT,base)
     cabecera=f'''[Script Info]
 ScriptType: v4.00+
 PlayResX: {pantalla.W}
@@ -59,7 +60,7 @@ WrapStyle: 2
 ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Central,DejaVu Sans,34,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,0,2,36,36,{pantalla.H-pantalla.TOP+8},1
+Style: Central,DejaVu Sans,{base},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{pantalla.px(3)},0,2,{pantalla.px(36)},{pantalla.px(36)},{pantalla.H-pantalla.TOP+pantalla.px(8)},1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 '''
@@ -67,22 +68,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for a,b,t in eventos:
         if _hora(a)==_hora(b): continue
         # División por anchura medida y reducción de tamaño para dos líneas como máximo.
-        words=_texto(t).split(); size=34
+        words=_texto(t).split(); size=base
         while True:
-            f=font if size==34 else ImageFont.truetype(pantalla.FONT,size)
+            f=font if size==base else ImageFont.truetype(pantalla.FONT,size)
             lines=[]; current=''
             for word in words:
                 test=(current+' '+word).strip()
-                if current and f.getlength(test)>pantalla.W-90:
+                if current and f.getlength(test)>pantalla.W-margen:
                     lines.append(current); current=word
                 else: current=test
             if current: lines.append(current)
-            if len(lines)<=2 and all(f.getlength(l)<=pantalla.W-90 for l in lines): break
+            if len(lines)<=2 and all(f.getlength(l)<=pantalla.W-margen for l in lines): break
             size-=1
-            if size<16: break
-        if size<16: continue
+            if size<minimo: break
+        if size<minimo: continue
         text=r'\N'.join(lines)
-        if size!=34: text=r'{\fs'+str(size)+'}'+text
+        if size!=base: text=r'{\fs'+str(size)+'}'+text
         lineas.append(f'Dialogue: 0,{_hora(a)},{_hora(b)},Central,,0,0,0,,{text}\n')
     Path(ruta).write_text(cabecera+''.join(lineas),encoding='utf-8')
 
@@ -103,6 +104,6 @@ def aplicar(video, clip, salida):
         dur=editar.duracion(video); eventos=bloques(segmentos,dur)
         if not eventos and dur>GANCHO_SEG: print('[subtitulos] sin palabras posteriores al gancho')
         escribir_ass(eventos,ass)
-        pantalla.ff('-i',video,'-vf',f'ass={ass}','-map','0:v:0','-map','0:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-c:a','copy','-movflags','+faststart',salida)
+        pantalla.ff('-i',video,'-vf',f'ass={ass}','-map','0:v:0','-map','0:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-crf','19','-g','48','-keyint_min','48','-sc_threshold','0','-maxrate','6M','-bufsize','12M','-c:a','copy','-movflags','+faststart',salida)
         if abs(editar.duracion(salida)-dur)>.15: raise RuntimeError('Duración alterada por subtítulos')
         print(f'[subtitulos] {len(eventos)} bloques centrales; gancho {GANCHO_SEG}s')

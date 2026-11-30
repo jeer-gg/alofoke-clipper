@@ -148,7 +148,7 @@ def anteponer(dialogo, unido, salida, adelanto):
                 "[1:v]setpts=PTS-STARTPTS[v1];[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];"
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]")
         pantalla.ff('-i',dialogo,'-i',unido,'-filter_complex',filtro,'-map','[v]','-map','[a]',
-                    '-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-c:a','aac','-ar','48000','-movflags','+faststart',salida)
+                    '-c:v','libx264','-threads','2','-preset','veryfast','-crf','19','-g','48','-keyint_min','48','-sc_threshold','0','-maxrate','6M','-bufsize','12M','-c:a','aac','-ar','48000','-movflags','+faststart',salida)
         if abs(editar.duracion(salida)-(dur+d))>.20: raise RuntimeError('duración inesperada')
         print(f'[visual] adelanto aplicado: {d:.2f}s; escena original íntegra')
         return True

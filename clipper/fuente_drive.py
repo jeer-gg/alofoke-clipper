@@ -1,7 +1,7 @@
 """Fuente de video: grabaciones de pantalla que subes a una carpeta de Google Drive.
 
 La carpeta debe estar compartida como "Cualquier persona con el enlace: Lector".
-Cada video nuevo se descarga, se pasa a 720p horizontal (respetando la rotación del
+Cada video nuevo se descarga, se pasa a 1080p horizontal (respetando la rotación del
 iPhone) y queda listo en la carpeta de pedazos para que el bot lo procese."""
 import os
 import subprocess
@@ -28,9 +28,9 @@ def _listar(url_carpeta):
 
 
 def _normalizar(origen, destino):
-    """Pasa el video a 720p horizontal en H.264 (ffmpeg aplica la rotación del iPhone)."""
+    """Pasa el video a 1080p horizontal en H.264 (ffmpeg aplica la rotación del iPhone)."""
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", origen,
-                    "-vf", "scale=-2:720", "-r", "30",
+                    "-vf", "scale=-2:1080", "-r", "30",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
                     "-c:a", "aac", "-b:a", "128k", "-f", "mpegts", destino], check=True)
 
