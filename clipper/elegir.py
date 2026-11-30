@@ -40,14 +40,23 @@ tiene que estar completo dentro de este pedazo.
 - Busca también humor espontáneo, anécdotas, respuestas ingeniosas, desacuerdos cotidianos, revelaciones, conversaciones curiosas y reacciones verbales que tengan un remate claro. No hace falta una pelea.
 - Prioriza momentos de 9-10 y luego 7-8. Solo propone clips con puntuación de al menos {umbral}; no infles puntuaciones para llenar cupos. Si ninguno cumple, devuelve una lista vacía.
 - Usa marcas temporales dentro de 00:00 a {fin_real}; no redondees más allá del final. Revisa duración antes de responder.
+- Facebook baja el alcance de los clips que solo repiten o narran lo que ya se ve. Cada clip tiene que \
+llevar algo NUEVO que el espectador no obtiene solo mirando: contexto, contradicción, consecuencia o una lectura.
 - "titulo": gancho corto en MAYÚSCULAS (máx. 8 palabras), estilo farándula dominicana, sin emojis, \
-sin inventar cosas que no se dicen. Usa los nombres o apodos que se mencionan.
+sin inventar cosas que no se dicen. Usa los nombres o apodos que se mencionan. Que plantee lo que está en \
+juego o la contradicción, no que describa la escena ("JURÓ QUE NO LA NOMINABA Y MIRA" sí; "HABLAN EN LA COCINA" no).
+- "contexto": UNA frase (máx. 20 palabras) con un dato concreto de OTRA parte de esta transcripción, fuera del \
+clip, que explique por qué importa el momento o lo contradiga (qué pasó antes, qué había dicho esa persona, \
+a quién afecta). Cita la marca mm:ss de donde sale. Si no existe un dato así, déjalo vacío: nunca lo inventes.
+- Prefiere momentos que enganchen en los primeros 2 segundos (una frase fuerte, una pregunta, una reacción) \
+y que se entiendan completos en 25 a 40 segundos.
 - "gancho_blanco": contexto concreto, máximo 5 palabras. "gancho_amarillo": pregunta o frase de curiosidad, máximo 5 palabras. Ambos fieles a la transcripción; no inventes citas, hechos ni presentes acusaciones como hechos verificados.
-- "descripcion": 1 o 2 frases que den contexto y una pregunta para que la gente comente. Sin emojis.
+- "descripcion": 1 o 2 frases que aporten el contexto o lo que está en juego (usa el dato de "contexto" si \
+existe) y una pregunta para que la gente comente. No describas el video ("en este clip vemos...", "mira cómo..."). Sin emojis.
 - "puntaje": 1 a 10, qué tan viral crees que será.
 
 Responde SOLO con JSON válido, sin texto extra:
-{{"clips": [{{"inicio": "mm:ss", "fin": "mm:ss", "titulo": "...", "descripcion": "...", "gancho_blanco": "...", "gancho_amarillo": "...", "puntaje": 8}}]}}
+{{"clips": [{{"inicio": "mm:ss", "fin": "mm:ss", "titulo": "...", "descripcion": "...", "contexto": "...", "gancho_blanco": "...", "gancho_amarillo": "...", "puntaje": 8}}]}}
 
 PICOS DE VOLUMEN (pista extra, no decisiva): {picos}
 
@@ -104,7 +113,8 @@ def parsear(texto, duracion_total):
             continue
         clips.append({"inicio": ini, "fin": fin, "titulo": titulo.strip()[:80],
                       "descripcion": descripcion.strip()[:400], "puntaje": puntaje,
-                      **{k: c[k].strip()[:80] for k in ("gancho_blanco", "gancho_amarillo") if isinstance(c.get(k), str) and c[k].strip()}})
+                      **{k: c[k].strip()[:80] for k in ("gancho_blanco", "gancho_amarillo") if isinstance(c.get(k), str) and c[k].strip()},
+                      **({"contexto": c["contexto"].strip()[:200]} if isinstance(c.get("contexto"), str) and c["contexto"].strip() else {})})
     if not candidatos:
         print("[elegir] la IA devolvio una lista vacia")
     elif not clips:
