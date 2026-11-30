@@ -93,4 +93,4 @@ def imagen_gancho(titulo, salida):
 def gancho_central(video,titulo,salida,carpeta):
     cartel=Path(carpeta)/'gancho-central.png'
     imagen_gancho(titulo,cartel)
-    ff('-i',video,'-i',cartel,'-filter_complex',"[0:v][1:v]overlay=0:0:enable='lt(t,5)'[v]",'-map','[v]','-map','0:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-c:a','copy','-movflags','+faststart',salida)
+    ff('-i',video,'-i',cartel,'-filter_complex',"[0:v][1:v]overlay=0:0:enable='lt(t,4)'[v]",'-map','[v]','-map','0:a:0','-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-c:a','copy','-movflags','+faststart',salida)

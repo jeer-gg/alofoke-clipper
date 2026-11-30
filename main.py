@@ -196,6 +196,7 @@ class Bot:
                         with __import__('tempfile').TemporaryDirectory() as tmp:
                             final = os.path.join(tmp, 'preview.mp4')
                             self._componer(salida, clip, final, 0)
+                            self._subtitular_final(final, clip)
                             publicar.telegram(f"[PRUEBA {clip['puntaje']}/10] {descripcion(clip)}", final)
                     except Exception as e:
                         print(f"[avatar] prueba fallida: {type(e).__name__}")
@@ -278,6 +279,18 @@ class Bot:
             print(f"[avatar] render de voz fallido; intento silencioso: {type(e).__name__}")
             avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'])
 
+    def _subtitular_final(self, final, clip):
+        if not config.AVATAR_ACTIVO:
+            return
+        from clipper import subtitulos_centrales
+        temporal = str(final) + '.sub.mp4'
+        try:
+            subtitulos_centrales.aplicar(final, clip, temporal)
+            os.replace(temporal, final)
+        finally:
+            if os.path.exists(temporal):
+                os.remove(temporal)
+
     def intentar_publicar(self):
         if config.MODO_PRUEBA or not config.ACTIVAR_PUBLICACION:
             return
@@ -344,6 +357,7 @@ class Bot:
                 final = os.path.join(TRABAJO, clip["nombre"] + f"-final-{indice}.mp4")
                 try:
                     self._componer(ruta, clip, final, indice)
+                    self._subtitular_final(final, clip)
                 except avatar.ContenidoNoApto:
                     print("[avatar] candidato rechazado por seguridad")
                     self.cola.remove(clip)

@@ -99,7 +99,7 @@ ACTIVAR_PUBLICACION = _str("ACTIVAR_PUBLICACION", "0") == "1"
 # Subtítulos discretos opcionales (0 = estilo limpio).
 SUBTITULOS = _str("SUBTITULOS", "0") == "1"
 
-print("[config] Versión: V11-seguridad-comercial")
+print("[config] Versión: V12-subtitulos-centrales")
 print(f"[config] Whisper: {WHISPER_MODELO}; paginas: {len(FB_PAGINAS)}; maximo por pagina: {MAX_POR_DIA}; cola: {MAX_COLA}; edad: {MAX_EDAD_HORAS}h")
 
 for _i, _pagina in enumerate(FB_PAGINAS):
