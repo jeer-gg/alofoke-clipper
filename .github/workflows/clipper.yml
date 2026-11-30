@@ -1,0 +1,207 @@
+name: Clipper Casa de Alofoke 3
+
+on:
+  schedule:
+    - cron: '30 10 * * *'
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      solo_prueba_avatar:
+        description: 'Probar voz y animación sin publicar en Facebook'
+        type: boolean
+        default: false
+      sin_publicar:
+        description: Probar clips reales sin publicar en Facebook
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clipper
+  cancel-in-progress: false
+
+jobs:
+  clip:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar ffmpeg y fuentes
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Instalar Python para SadTalker
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+      - name: Instalar SadTalker y modelos
+        continue-on-error: true
+        run: bash scripts/setup_sadtalker.sh
+      - name: Verificar entorno exclusivo de SadTalker
+        continue-on-error: true
+        run: |
+          SAD_ROOT="$HOME/SadTalker"
+          SAD_PY="$SAD_ROOT/.venv/bin/python"
+          test -x "$SAD_PY"
+          "$SAD_PY" -c 'import sys, torch, torchvision; assert sys.prefix != sys.base_prefix, "No se está usando el entorno virtual"; print("Python:", sys.executable, "PyTorch:", torch.__version__, "Torchvision:", torchvision.__version__)'
+          printf 'SADTALKER_DIR=%s\nSADTALKER_PYTHON=%s\n' "$SAD_ROOT" "$SAD_PY" >> "$GITHUB_ENV"
+      - name: Instalar Python para el bot
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Instalar dependencias
+        run: python -m pip install -U -r requirements.txt
+      - name: Reparar instalacion OpenCV
+        run: |
+          python -m pip uninstall -y opencv-python opencv-contrib-python opencv-python-headless opencv-contrib-python-headless
+          python -m pip install --no-cache-dir 'opencv-python-headless==4.11.0.86'
+      - name: Verificar editor local si existe
+        run: |
+          if [ -f clipper/encuadre.py ]; then
+            python -c 'from clipper.encuadre import verificar_opencv; print("OpenCV OK:", verificar_opencv())'
+          fi
+          if [ -f tests/test_encuadre.py ]; then
+            python -m unittest discover -s tests -p test_encuadre.py
+          fi
+      - name: Verificar los 16 retratos y la rotación
+        run: |
+          python - <<'PY'
+          from datetime import timedelta
+          from PIL import Image
+          from clipper import vestuario
+          for i in range(4):
+              fotos = [vestuario.retrato(i, vestuario.hoy()+timedelta(days=d)) for d in range(4)]
+              assert len(set(fotos)) == 4
+              for foto in fotos:
+                  with Image.open(foto) as im:
+                      im.verify()
+                  print('OK:', foto.name)
+          PY
+      - name: Prueba de voz y avatar sin publicar
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_MODELO: ${{ vars.GEMINI_TTS_MODELO }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_RESPALDO: '1'
+        run: |
+          mkdir -p prueba-avatar
+          python -u - <<'PY'
+          from pathlib import Path
+          from clipper import avatar
+          p = Path('prueba-avatar').resolve()
+          from clipper import pantalla, editar
+          actor = p/'actor.mp4'
+          avatar.render('Hola, soy Nico. Esta es una prueba de mi voz y animación.', 'alegre', actor, p, indice=0)
+          pantalla.ff('-f','lavfi','-i','color=c=0x23364a:s=720x896', '-vf',
+              "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='ESPACIO DEL CLIP - DEMO':fontsize=32:fontcolor=white:x=(w-tw)/2:y=(h-th)/2", '-frames:v','1','-threads','1',p/'clip-demo.png')
+          pantalla.segmento(p/'clip-demo.png',actor,actor,p/'nico.mp4',editar.duracion(actor),comentario=True)
+          PY
+      - name: Descargar resultado de prueba
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: prueba-avatar
+          path: prueba-avatar/nico.mp4
+          if-no-files-found: error
+      - name: Enviar prueba del avatar a Telegram
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python -u - <<'PY'
+          from clipper import publicar
+          if not publicar.telegram('Prueba de Nico: formato dividido, voz y animación IA. Panel superior de demostración. No se publica en Facebook.', 'prueba-avatar/nico.mp4'):
+              raise SystemExit('Telegram no confirmó el envío. El MP4 está disponible en Artifacts.')
+          PY
+      - name: Avisar si falla la prueba
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.solo_prueba_avatar }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.parse
+          token = os.environ.get('TELEGRAM_TOKEN')
+          chat = os.environ.get('TELEGRAM_CHAT_ID')
+          if token and chat:
+              msg = 'Falló la prueba del avatar. Revisa Actions: ' + os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID']
+              try:
+                  urllib.request.urlopen('https://api.telegram.org/bot' + token + '/sendMessage', data=urllib.parse.urlencode({'chat_id':chat,'text':msg}).encode(), timeout=30).close()
+              except Exception:
+                  print('No se pudo enviar aviso de fallo a Telegram')
+          PY
+      - name: Instalar Deno
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Actualizar yt-dlp y EJS
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        run: python -m pip install -U 'yt-dlp[default]'
+      - name: Verificar instalaciones
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        run: |
+          python --version
+          deno --version
+          python -m yt_dlp --version
+          python -m pip show yt-dlp-ejs
+          ffmpeg -version
+      - name: Instalar Claude Code
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Instalar Codex
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: |
+          if [ -n "$CODEX_AUTH_JSON" ]; then
+            npm install -g @openai/codex
+            mkdir -p ~/.codex
+            printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
+            chmod 600 ~/.codex/auth.json
+          fi
+      - name: Cache del modelo Whisper
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ vars.WHISPER_MODELO || 'small' }}
+      - name: Correr el bot
+        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.solo_prueba_avatar) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          FB_PAGINAS: ${{ secrets.FB_PAGINAS }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODELO: ${{ vars.GEMINI_MODELO }}
+          GEMINI_ALTERNATIVOS: ${{ vars.GEMINI_ALTERNATIVOS }}
+          GEMINI_TTS_MODELO: ${{ vars.GEMINI_TTS_MODELO }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_RESPALDO: '1'
+          AVATAR_ACTIVO: '1'
+          DRIVE_CARPETA: ${{ vars.DRIVE_CARPETA }}
+          CANAL_LIVE_URL: ${{ vars.CANAL_LIVE_URL }}
+          MAX_POR_DIA: '3'
+          PUNTAJE_MINIMO: '8'
+          WHISPER_MODELO: ${{ vars.WHISPER_MODELO }}
+          ACTIVAR_PUBLICACION: ${{ vars.ACTIVAR_PUBLICACION == '1' && '1' || '0' }}
+          MODO_PRUEBA: ${{ (github.event_name == 'workflow_dispatch' && inputs.sin_publicar) && '1' || '0' }}
+          MAX_COLA: '100'
+          MAX_EDAD_HORAS: '24'
+          DURACION_TRABAJO: ${{ (github.event_name == 'workflow_dispatch' && inputs.sin_publicar) && '2400' || '14400' }}
+          ENVIAR_TODOS_TELEGRAM: '1'
+          ELEGIDORES: ${{ vars.ELEGIDORES }}
+          SEGMENTO_SEG: ${{ (github.event_name == 'workflow_dispatch' && inputs.sin_publicar) && '600' || vars.SEGMENTO_SEG }}
+          CLIPS_POR_SEGMENTO: ${{ vars.CLIPS_POR_SEGMENTO }}
+          MEMES_SELECTIVOS: ${{ vars.MEMES_SELECTIVOS }}
+          SUBTITULOS: "0"
+          PYTHONUNBUFFERED: '1'
+        run: python -u main.py
