@@ -285,7 +285,10 @@ class Bot:
             if not compatibles:
                 print("[main] cola anterior conservada; esperando candidatos compatibles")
                 continue
-            clip = compatibles[0]
+            from clipper import evaluacion
+            clip, nota_final = evaluacion.seleccionar(compatibles, self.estado.get("historial_clips", []), ajustes)
+            if nota_final is not None:
+                print(f"[evaluacion] ganador: {nota_final}/100 {clip['titulo']}")
             ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \
                 cola.bajar_video(clip["nombre"] + ".mp4", COLA_DIR)
             if not ruta:
@@ -386,6 +389,8 @@ class Bot:
                                   clave=f"rechazo_{pagina['id']}", cada_min=30)
             aviso = (f"Facebook ({estado_fb}) en {nombre} ({n}/{config.MAX_POR_DIA} en 24 h, "
                      f"puntaje {clip['puntaje']}): {clip['titulo']} [{vid}]")
+            if nota_final is not None:
+                aviso += f" | Evaluación final: {nota_final}/100"
             print("[main]", aviso)
             publicar.telegram(aviso, final)
             if os.path.exists(final):
