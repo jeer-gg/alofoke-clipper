@@ -113,12 +113,13 @@ def parsear(texto, duracion_total):
 
 
 def _armar_prompt(segmentos, picos_seg, duracion_total):
+    from .seguridad_comercial import REGLAS
     return PROMPT.format(
         duracion=round(duracion_total / 60), n=config.CLIPS_POR_SEGMENTO,
         min_s=config.CLIP_MIN_SEG, max_s=config.CLIP_MAX_SEG,
         umbral=config.PUNTAJE_MINIMO, fin_real=_mmss(duracion_total),
         picos=", ".join(_mmss(p) for p in picos_seg) or "ninguno",
-        transcripcion=_transcripcion_compacta(segmentos))
+        transcripcion=_transcripcion_compacta(segmentos)) + "\nFiltro editorial adicional (aplícalo a cada candidato): " + REGLAS
 
 
 def con_claude(segmentos, picos_seg, duracion_total):

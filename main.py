@@ -16,7 +16,7 @@ import time
 import traceback
 from datetime import datetime
 
-from clipper import analisis, captura, cola, config, editar, elegir, publicar, reparto, aprendizaje
+from clipper import analisis, captura, cola, config, editar, elegir, publicar, reparto, aprendizaje, seguridad_comercial
 
 TRABAJO = "trabajo"
 SEG_DIR = os.path.join(TRABAJO, "segmentos")
@@ -146,6 +146,11 @@ class Bot:
                     print(f"[main] descartado por puntaje: {clip['puntaje']}")
                     continue
                 ajustar_palabras(clip, segmentos, dur)
+                clip["transcripcion"] = seguridad_comercial.dialogo(clip, segmentos)
+                motivo = seguridad_comercial.motivo(clip)
+                if motivo:
+                    print(f"[seguridad] candidato descartado: {motivo}")
+                    continue
                 nombre = f"clip-{sello}-{uuid.uuid4().hex[:10]}"
                 clip.update({"nombre": nombre, "huella": reparto.huella(" ".join(
                     w["texto"] for seg in segmentos for w in seg.get("palabras", [])
@@ -157,7 +162,6 @@ class Bot:
                 salida = os.path.join(TRABAJO, nombre + ".mp4")
                 try:
                     clip["sin_gancho_superior"] = bool(config.AVATAR_ACTIVO)
-                    clip["transcripcion"] = " ".join(w["texto"] for seg in segmentos for w in seg.get("palabras", []) if w["fin"] > clip["inicio"] and w["inicio"] < clip["fin"])
                     editar.editar(video, clip, segmentos, salida, ancho, alto)
                     clip["base_v7"] = True
                     clip["duracion_real"] = editar.duracion(salida)
@@ -263,6 +267,11 @@ class Bot:
         except Exception as e:
             print(f"[avatar] guion no disponible; silencio: {type(e).__name__}")
             g = None
+        comentario = ' '.join(str((g or {}).get(k,'') or '') for k in ('intro','opinion')).strip()
+        if comentario and (seguridad_comercial.motivo({}, comentario) or
+                (clip.get('transcripcion') and seguridad_comercial.revisar(clip, comentario) is not True)):
+            print('[seguridad] comentario omitido: riesgo o revisión no disponible')
+            g = dict(g, intro='', opinion='')
         try:
             avatar.combinar(ruta, g, salida, indice, titulo=clip['titulo'])
         except Exception as e:
@@ -285,8 +294,27 @@ class Bot:
             if not compatibles:
                 print("[main] cola anterior conservada; esperando candidatos compatibles")
                 continue
+            for c in list(compatibles):
+                motivo = seguridad_comercial.motivo(c, descripcion(c))
+                if motivo:
+                    print(f"[seguridad] descartado de reserva: {motivo}")
+                    self.cola.remove(c)
+                    cola.borrar(c["nombre"] + ".mp4", c["nombre"] + ".json")
+                    compatibles.remove(c)
+            if not compatibles:
+                continue
             from clipper import evaluacion
             clip, nota_final = evaluacion.seleccionar(compatibles, self.estado.get("historial_clips", []), ajustes)
+            veredicto = seguridad_comercial.revisar(clip, descripcion(clip))
+            if veredicto is not True:
+                if veredicto is False:
+                    print('[seguridad] candidato rechazado por revisión editorial')
+                    self.cola.remove(clip)
+                    cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                else:
+                    print('[seguridad] revisión pendiente; candidato conservado sin publicar')
+                    publicar.telegram('Bot Alofoke: revisión editorial pendiente; no se publica sin verificar.', clave='seguridad_pendiente', cada_min=60)
+                continue
             if nota_final is not None:
                 print(f"[evaluacion] ganador: {nota_final}/100 {clip['titulo']}")
             ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \

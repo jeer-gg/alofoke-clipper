@@ -34,6 +34,8 @@ def _consulta(candidatos, recientes):
               'Devuelve JSON {"evaluaciones":[{"id":0,"viralidad":8,"retencion":8,"emocion":8,'
               '"comentarios":8,"claridad":8,"repetido_tema":false}]} con exactamente una evaluación por id.\n'
               +json.dumps({'candidatos':datos,'publicados_recientes':recientes},ensure_ascii=False))
+    from .seguridad_comercial import REGLAS
+    prompt += '\nFiltro editorial: ' + REGLAS + ' Reduce a cero las notas de candidatos de riesgo.'
     for modelo in dict.fromkeys([config.GEMINI_MODELO,*config.GEMINI_ALTERNATIVOS]):
         modelo=modelo.removeprefix('models/')
         if not re.fullmatch(r'[A-Za-z0-9._-]+',modelo): continue
