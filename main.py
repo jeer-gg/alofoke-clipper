@@ -134,6 +134,11 @@ class Bot:
                 return
             z = analisis.energia_por_segundo(wav)
             elegidos = elegir.elegir(segmentos, z, analisis.picos(z), dur)
+            from clipper import gancho_visual
+            try:
+                elegidos = gancho_visual.ampliar(video, segmentos, elegidos, dur)
+            except Exception as e:
+                print(f"[visual] recolección original conservada: {type(e).__name__}")
             # Un clip que termina dentro del solape ya lo vio la hora anterior.
             antes = len(elegidos)
             elegidos = [c for c in elegidos if c["fin"] > solape + 5]
@@ -147,7 +152,7 @@ class Bot:
                     continue
                 ajustar_palabras(clip, segmentos, dur)
                 clip["transcripcion"] = seguridad_comercial.dialogo(clip, segmentos)
-                motivo = seguridad_comercial.motivo(clip)
+                motivo = seguridad_comercial.motivo(clip, clip.get("evidencia_visual", ""))
                 if motivo:
                     print(f"[seguridad] candidato descartado: {motivo}")
                     continue
@@ -260,7 +265,9 @@ class Bot:
         if not config.AVATAR_ACTIVO:
             shutil.copyfile(ruta, salida)
             return
-        from clipper import avatar
+        from clipper import avatar, gancho_visual
+        adelanto = gancho_visual.proponer(ruta, clip)
+        opciones = {"adelanto": adelanto} if adelanto else {}
         try:
             g = avatar.guion(clip, video=ruta, indice=indice)
         except avatar.ContenidoNoApto:
@@ -274,10 +281,10 @@ class Bot:
             print('[seguridad] comentario omitido: riesgo o revisión no disponible')
             g = dict(g, intro='', opinion='')
         try:
-            avatar.combinar(ruta, g, salida, indice, titulo=clip['titulo'])
+            avatar.combinar(ruta, g, salida, indice, titulo=clip['titulo'], **opciones)
         except Exception as e:
             print(f"[avatar] render de voz fallido; intento silencioso: {type(e).__name__}")
-            avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'])
+            avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'], **opciones)
 
     def _subtitular_final(self, final, clip):
         if not config.AVATAR_ACTIVO:

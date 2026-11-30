@@ -36,6 +36,7 @@ WHISPER_MODELO = _str("WHISPER_MODELO", "small")  # tiny | base | small
 # --- Clips ---
 CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 25)
 CLIP_MAX_SEG = 60
+GANCHO_VISUAL = _str("GANCHO_VISUAL", "1") == "1"
 CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 5)  # máximo de clips por cada pedazo
 PUNTAJE_MINIMO = max(8, min(10, _int("PUNTAJE_MINIMO", 8)))         # 1-10; debajo de esto no se publica
 ZOOM = float(_str("ZOOM", "0.75"))            # fracción del ancho original que se conserva
@@ -99,7 +100,7 @@ ACTIVAR_PUBLICACION = _str("ACTIVAR_PUBLICACION", "0") == "1"
 # Subtítulos discretos opcionales (0 = estilo limpio).
 SUBTITULOS = _str("SUBTITULOS", "0") == "1"
 
-print("[config] Versión: V12-subtitulos-centrales")
+print("[config] Versión: V13-gancho-visual")
 print(f"[config] Whisper: {WHISPER_MODELO}; paginas: {len(FB_PAGINAS)}; maximo por pagina: {MAX_POR_DIA}; cola: {MAX_COLA}; edad: {MAX_EDAD_HORAS}h")
 
 for _i, _pagina in enumerate(FB_PAGINAS):

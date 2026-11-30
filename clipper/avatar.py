@@ -158,7 +158,7 @@ def render(texto,emocion,destino,carpeta,indice=0,audio_prueba=None,fecha=None):
 class DuracionInvalida(ValueError):
     pass
 
-def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional=False,titulo=None):
+def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional=False,titulo=None,adelanto=None):
     from . import pantalla
     fecha = fecha or vestuario.hoy()
     foto = vestuario.retrato(indice, fecha).resolve()
@@ -214,6 +214,12 @@ def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional
         lista=tmp/'concat.txt'; lista.write_text(''.join(f"file '{p.name}'\n" for p in partes),encoding='utf8')
         unido=tmp/'unido.mp4'
         ff('-f','concat','-safe','0','-i',lista,'-c','copy','-movflags','+faststart',unido)
+        if adelanto:
+            from .gancho_visual import anteponer
+            con_adelanto=tmp/'adelanto.mp4'
+            if anteponer(dialogo,unido,con_adelanto,adelanto):
+                unido=con_adelanto
+                total+=adelanto[1]-adelanto[0]
         if titulo:
             pantalla.gancho_central(unido,titulo,salida,tmp)
         else:
