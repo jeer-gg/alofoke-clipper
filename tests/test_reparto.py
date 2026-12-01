@@ -7,12 +7,12 @@ class TestReparto(unittest.TestCase):
         for total in (1,2,3,4):
             for pagina in range(total):
                 ventanas = {reparto.turno(datetime(2026,11,27,h,m),pagina,total) for h in range(24) for m in range(60)} - {None}
-                self.assertEqual(len(ventanas),3)
+                self.assertEqual(len(ventanas),5)
             for h in range(24):
                 for m in range(60):
                     self.assertLessEqual(sum(reparto.turno(datetime(2026,11,27,h,m),i,total) is not None for i in range(total)),1)
-        self.assertIsNotNone(reparto.turno(datetime(2026,11,27,21,59),3,4))
-        self.assertIsNone(reparto.turno(datetime(2026,11,27,22,0),3,4))
+        self.assertIsNotNone(reparto.turno(datetime(2026,11,27,22,59),3,4))
+        self.assertIsNone(reparto.turno(datetime(2026,11,27,23,0),3,4))
     def test_duplicado(self):
         h = reparto.huella('uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince')
         self.assertTrue(reparto.duplicado({'nombre':'a','huella':h},{'nombre':'b','huella':h}))

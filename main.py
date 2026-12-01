@@ -241,7 +241,7 @@ class Bot:
         return self.estado.setdefault("paginas", {}).setdefault(pid, {"publicaciones": []})
 
     def puede_publicar(self, pagina):
-        """Máximo de 3 en 24 h y un clip por ventana local."""
+        """Máximo MAX_POR_DIA en 24 h y un clip por ventana local."""
         t = time.time()
         p = self._pagina(pagina["id"])
         p["publicaciones"] = [x for x in p["publicaciones"] if t - x < 86400]
@@ -491,7 +491,7 @@ class Bot:
                 if fecha_local.date() != dia_plan:
                     dia_plan = fecha_local.date()
                     for i, pg in enumerate(config.FB_PAGINAS):
-                        horas = ", ".join(f"{h:02d}:{m:02d}" for h, m in reparto.horarios_dia(fecha_local, i))
+                        horas = ", ".join(f"{h:02d}:{m:02d}" for h, m in reparto.horarios_dia(fecha_local, i, len(config.FB_PAGINAS)))
                         print(f"[horarios] {dia_plan} RD | {pg['nombre']}: {horas}")
                 # Revisar la ventana antes de empezar un análisis potencialmente largo.
                 self.intentar_publicar()

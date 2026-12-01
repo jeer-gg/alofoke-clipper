@@ -3,32 +3,38 @@ import re
 import unicodedata
 
 
-HORARIOS = ((8,12,18),(9,13,19),(10,14,20),(11,15,21))
+INICIO = 8 * 60        # primer turno del día: 8:00 hora RD
+CICLO = 180            # cada página publica cada 3 horas
+POR_PAGINA = 5         # turnos por página al día (8:00 a ~23:00)
 
 
-def horarios_dia(fecha, indice):
-    """Plan reproducible por fecha local, independiente de reinicios y de Gemini.
-
-    Minutos 05–35: entre objetivos de horas consecutivas hay al menos 30 min.
-    El identificador del turno conserva el formato V13 para no duplicar al migrar.
-    """
-    from hashlib import sha256
-    if not 0 <= indice < len(HORARIOS):
+def _ventanas(indice, total):
+    """Inicio y largo (minutos) de cada ventana; las páginas se turnan dentro de cada ciclo."""
+    if total not in (1, 2, 3, 4) or not 0 <= indice < total:
         return ()
+    largo = CICLO // total
+    return tuple((INICIO + k * CICLO + indice * largo, largo) for k in range(POR_PAGINA))
+
+
+def _minuto(fecha, indice, inicio):
+    """Desfase reproducible de 0 a 10 min que cambia cada día."""
+    from hashlib import sha256
     dia = fecha.date() if hasattr(fecha, 'date') else fecha
-    # Una rotación diaria garantiza que cada objetivo cambie de minuto al día siguiente.
-    return tuple((h, 5 + (int.from_bytes(sha256(f'v14:{indice}:{h}'.encode()).digest()[:4], 'big')
-                         + dia.toordinal() * (7 + indice * 2)) % 31)
-                 for h in HORARIOS[indice])
+    semilla = int.from_bytes(sha256(f'v15:{indice}:{inicio}'.encode()).digest()[:4], 'big')
+    return inicio + (semilla + dia.toordinal() * (7 + indice * 2)) % 11
+
+
+def horarios_dia(fecha, indice, total=4):
+    """Plan reproducible por fecha local: (hora, minuto) de cada turno."""
+    return tuple(divmod(_minuto(fecha, indice, ini), 60) for ini, _ in _ventanas(indice, total))
 
 
 def turno(fecha, indice, total=4):
-    if total not in (1,2,3,4) or not 0 <= indice < total:
-        return None
-    for hora, minuto in horarios_dia(fecha, indice):
+    actual = fecha.hour * 60 + fecha.minute
+    for ini, largo in _ventanas(indice, total):
         # Ventana de tolerancia para análisis, render y retrasos del runner.
-        if fecha.hour == hora and fecha.minute >= minuto:
-            return f'{fecha.date()}:{hora * 60}'
+        if _minuto(fecha, indice, ini) <= actual < ini + largo:
+            return f'{fecha.date()}:{ini}'
     return None
 
 
@@ -37,7 +43,7 @@ def intervalo_permitido(estado, pid, t, minimo=30):
     paginas = estado.get('paginas', {})
     propia = paginas.get(pid, {}).get('publicaciones', [])
     todas = [x for p in paginas.values() for x in p.get('publicaciones', [])]
-    return (t - max(propia, default=0) >= max(180, minimo) * 60
+    return (t - max(propia, default=0) >= max(120, minimo) * 60
             and t - max(todas, default=0) >= 30 * 60)
 
 
