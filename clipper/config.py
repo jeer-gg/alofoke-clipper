@@ -43,7 +43,7 @@ ZOOM = float(_str("ZOOM", "0.75"))            # fracción del ancho original que
 
 # --- Publicación ---
 ZONA = ZoneInfo("America/Santo_Domingo")
-MAX_POR_DIA = min(3, max(0, _int("MAX_POR_DIA", 3)))              # por página: Meta permite 30 Reels por API cada 24 h
+MAX_POR_DIA = min(5, max(0, _int("MAX_POR_DIA", 5)))              # por página: Meta permite 30 Reels por API cada 24 h
 HORA_INICIO = _int("HORA_INICIO", 7)               # publica desde las 7 a.m.
 HORA_FIN = _int("HORA_FIN", 23)                    # hasta medianoche
 MIN_ENTRE_POSTS = _int("MIN_ENTRE_POSTS", 30)      # minutos mínimos entre Reels
