@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # permite que cada turno lance el siguiente
 
 concurrency:
   group: clipper
@@ -205,3 +206,31 @@ jobs:
           SUBTITULOS: "0"
           PYTHONUNBUFFERED: '1'
         run: python -u main.py
+
+  # Relevo: cuando termina un turno (bien o mal), lanza el siguiente.
+  # GitHub se salta a menudo los horarios programados; esto no depende de ellos.
+  # Para detener el bot: cancela la corrida o usa "Disable workflow".
+  relevo:
+    needs: clip
+    if: ${{ always() && needs.clip.result != 'cancelled' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.sin_publicar && !inputs.solo_prueba_avatar)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Avisar y esperar si el turno falló
+        if: ${{ needs.clip.result == 'failure' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ENLACE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$TELEGRAM_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -s --max-time 30 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=Bot Alofoke: el turno falló. Lo relanzo en 10 minutos. Detalle: ${ENLACE}" > /dev/null || true
+          fi
+          sleep 600   # espera antes de reintentar, para no repetir un error en bucle
+      - name: Lanzar el siguiente turno
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run clipper.yml --ref "${{ github.ref_name }}" -f sin_publicar=false -f solo_prueba_avatar=false
