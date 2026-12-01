@@ -190,7 +190,7 @@ jobs:
           AVATAR_ACTIVO: '1'
           DRIVE_CARPETA: ${{ vars.DRIVE_CARPETA }}
           CANAL_LIVE_URL: ${{ vars.CANAL_LIVE_URL }}
-          MAX_POR_DIA: '3'
+          MAX_POR_DIA: '5'
           PUNTAJE_MINIMO: '8'
           WHISPER_MODELO: ${{ vars.WHISPER_MODELO }}
           ACTIVAR_PUBLICACION: ${{ vars.ACTIVAR_PUBLICACION == '1' && '1' || '0' }}
