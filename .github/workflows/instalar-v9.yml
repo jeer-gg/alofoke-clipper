@@ -1,0 +1,165 @@
+name: Instalar bot completo V9
+# Se instala solo: sube el ZIP del bot a la raíz del repositorio (Add file > Upload files) y listo.
+# También se puede lanzar a mano desde Actions > Run workflow.
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+    inputs:
+      archivo_zip:
+        description: ZIP en la raíz del repositorio (vacío = el más reciente)
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  # Grupo propio: no espera ni cancela los turnos del bot.
+  group: instalar-bot
+  cancel-in-progress: false
+jobs:
+  instalar:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Con el secreto WORKFLOW_TOKEN también actualiza los archivos de .github/workflows.
+          token: ${{ secrets.WORKFLOW_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Buscar el ZIP subido
+        id: zip
+        env:
+          ARCHIVO_ZIP: ${{ inputs.archivo_zip }}
+        run: |
+          archivo="${ARCHIVO_ZIP:-}"
+          if [ -z "$archivo" ]; then
+            # El ZIP de la raíz con el commit más reciente.
+            archivo=$(for f in *.zip; do [ -f "$f" ] && echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          fi
+          if [ -z "$archivo" ] || [ ! -f "$archivo" ]; then
+            echo "No hay ZIP para instalar; nada que hacer."
+            echo "hay=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "Instalando: $archivo"
+            echo "hay=1" >> "$GITHUB_OUTPUT"
+            echo "archivo=$archivo" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Descomprimir bot completo sin tocar secretos ni historial
+        if: steps.zip.outputs.hay == '1'
+        env:
+          ARCHIVO_ZIP: ${{ steps.zip.outputs.archivo }}
+          CON_WORKFLOWS: ${{ secrets.WORKFLOW_TOKEN != '' && '1' || '0' }}
+        run: |
+          python - <<'PY'
+          import ast, pathlib, stat, os, zipfile, re
+          from hashlib import sha256
+          root=pathlib.Path.cwd().resolve()
+          archivo=os.environ['ARCHIVO_ZIP'].strip()
+          con_workflows=os.environ.get('CON_WORKFLOWS')=='1'
+          if pathlib.Path(archivo).name!=archivo or not archivo.endswith('.zip'):
+              raise ValueError('Nombre ZIP inválido')
+          if not (root/archivo).is_file():
+              raise FileNotFoundError(archivo)
+          allowed={'main.py','demo_avatar.py','README.md','AVATAR.md','SADTALKER.md','requirements.txt','INSTALACION-V7.md'}
+          workflows={'.github/workflows/clipper.yml','.github/workflows/instalar-v9.yml'}
+          with zipfile.ZipFile(root/archivo) as z:
+              if z.testzip() is not None: raise ValueError('ZIP dañado')
+              files={}
+              for item in z.infolist():
+                  p=pathlib.PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or stat.S_ISLNK(item.external_attr>>16): raise ValueError('Ruta insegura')
+                  if item.is_dir(): continue
+                  if p.parts[0]=='alofoke-clipper': p=pathlib.PurePosixPath(*p.parts[1:])
+                  if p.parts[0]=='.github':
+                      if str(p) not in workflows: continue
+                      if not con_workflows:
+                          print('Workflow no actualizado (falta el secreto WORKFLOW_TOKEN):',p); continue
+                  elif not (str(p) in allowed or p.parts[0] in {'clipper','tests','scripts'}): raise ValueError(f'Archivo inesperado: {p}')
+                  if p.parts[:2]==('clipper','assets') and not re.fullmatch(r'clipper/assets/realistas/(nico|luna|marco|mia)(?:_0[234])?\.png',str(p)):
+                      raise ValueError('Retrato inesperado')
+                  dest=root.joinpath(*p.parts)
+                  if not dest.resolve().is_relative_to(root): raise ValueError('Ruta fuera del repo')
+                  data=z.read(item)
+                  if p.suffix=='.py': ast.parse(data,filename=str(p))
+                  if p.suffix=='.yml':
+                      try:
+                          import yaml
+                      except ImportError:
+                          yaml=None
+                      if yaml: yaml.safe_load(data)
+                      elif b'jobs:' not in data: raise ValueError('Workflow inválido: '+str(p))
+                  if p.suffix=='.png' and not data.startswith(b'\x89PNG\r\n\x1a\n'): raise ValueError('PNG inválido')
+                  if p in files: raise ValueError('Entrada duplicada')
+                  files[p]=(dest,data)
+              for required in ('main.py','clipper/captura.py','clipper/elegir.py','clipper/avatar.py','clipper/pantalla.py','tests/test_v7.py'):
+                  if pathlib.PurePosixPath(required) not in files: raise ValueError('Falta '+required)
+              for p,(dest,data) in files.items():
+                  if p.suffix=='.png' and dest.is_file() and dest.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):
+                      print('Retrato existente conservado:',p); continue
+                  dest.parent.mkdir(parents=True,exist_ok=True); dest.write_bytes(data)
+              legacy=pathlib.PurePosixPath('tests/test_memes.py')
+              old=root.joinpath(*legacy.parts)
+              if legacy not in files and old.is_file():
+                  backup=root/'pruebas-legacy'/'test_memes.py.txt'
+                  if backup.exists() and backup.read_bytes()!=old.read_bytes():
+                      raise ValueError('Ya existe un respaldo diferente de test_memes.py; revisar manualmente')
+                  backup.parent.mkdir(parents=True,exist_ok=True)
+                  backup.write_bytes(old.read_bytes())
+                  old.unlink()
+                  print('Prueba de memes de versión anterior archivada: pruebas-legacy/test_memes.py.txt')
+              print('Motor de selección SHA256:',sha256((root/'clipper/elegir.py').read_bytes()).hexdigest())
+              print('Archivos del paquete validados:',len(files))
+          PY
+      - name: Instalar dependencias de pruebas
+        if: steps.zip.outputs.hay == '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          python -m pip install numpy requests Pillow 'opencv-python-headless==4.11.0.86'
+      - name: Verificar código y pruebas antes de instalar
+        if: steps.zip.outputs.hay == '1'
+        run: |
+          python -m compileall -q main.py clipper tests
+          python -m unittest discover -s tests -v
+      - name: Guardar actualización y borrar el ZIP
+        if: steps.zip.outputs.hay == '1'
+        env:
+          ARCHIVO_ZIP: ${{ steps.zip.outputs.archivo }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- main.py demo_avatar.py README.md AVATAR.md SADTALKER.md requirements.txt INSTALACION-V7.md clipper/*.py clipper/assets/realistas/*.png scripts/*.sh 2>/dev/null || true
+          git add -A -- tests
+          git add -A -- .github/workflows 2>/dev/null || true
+          if [ -f pruebas-legacy/test_memes.py.txt ]; then git add -- pruebas-legacy/test_memes.py.txt; fi
+          git rm -q --cached -- "$ARCHIVO_ZIP" && rm -f -- "$ARCHIVO_ZIP"
+          git commit -m "Instalación automática desde $ARCHIVO_ZIP [skip ci]"
+          for intento in 1 2 3; do
+            git push origin HEAD && break
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+      - name: Avisar por Telegram
+        if: ${{ always() && steps.zip.outputs.hay == '1' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ARCHIVO_ZIP: ${{ steps.zip.outputs.archivo }}
+          RESULTADO: ${{ job.status }}
+          ENLACE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULTADO" = "success" ]; then
+            texto="Bot Alofoke: $ARCHIVO_ZIP instalado. El próximo turno ya usa la versión nueva."
+          else
+            texto="Bot Alofoke: no se pudo instalar $ARCHIVO_ZIP; el bot sigue con la versión anterior. Detalle: $ENLACE"
+          fi
+          if [ -n "$TELEGRAM_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl -s --max-time 30 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${texto}" > /dev/null || true
+          fi
