@@ -138,6 +138,13 @@ class Bot:
                 self._registrar_segmento(dur_original, 0)
                 return
             z = analisis.energia_por_segundo(wav)
+            try:
+                elegir.PISTAS = aprendizaje.pistas(self.estado, config.FB_PAGINAS)
+                if elegir.PISTAS:
+                    print("[aprendizaje] pistas enviadas a la IA")
+            except Exception as e:
+                elegir.PISTAS = ""
+                print("[aprendizaje] sin pistas:", type(e).__name__)
             elegidos = elegir.elegir(segmentos, z, analisis.picos(z), dur)
             from clipper import gancho_visual
             try:
@@ -314,7 +321,7 @@ class Bot:
             if not self.cola:
                 return
             ajustes, _ = aprendizaje.perfil(self.estado, pagina["id"])
-            self.cola.sort(key=lambda c: (-c["puntaje"], -c["creado"], -aprendizaje.prioridad(c, ajustes)))
+            self.cola.sort(key=aprendizaje.clave_cola(ajustes))
             compatibles = [c for c in self.cola if c.get("base_v7") and c.get("sin_gancho_superior") == bool(config.AVATAR_ACTIVO)]
             if not compatibles:
                 print("[main] cola anterior conservada; esperando candidatos compatibles")
@@ -368,7 +375,7 @@ class Bot:
                 indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
                 final = os.path.join(TRABAJO, clip["nombre"] + f"-final-{indice}.mp4")
                 try:
-                    self._componer(ruta, clip, final, indice)
+                    self._componer(ruta, clip, final, config.avatar_de(pagina, indice))
                     self._subtitular_final(final, clip)
                 except avatar.ContenidoNoApto:
                     print("[avatar] candidato rechazado por seguridad")

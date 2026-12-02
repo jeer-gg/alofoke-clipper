@@ -122,14 +122,18 @@ def parsear(texto, duracion_total):
     return clips if clips or not candidatos else None
 
 
+PISTAS = ""  # lo aprendido de las páginas; main.py lo actualiza antes de cada análisis
+
+
 def _armar_prompt(segmentos, picos_seg, duracion_total):
     from .seguridad_comercial import REGLAS
+    extra = ("\n\n" + PISTAS) if PISTAS else ""
     return PROMPT.format(
         duracion=round(duracion_total / 60), n=config.CLIPS_POR_SEGMENTO,
         min_s=config.CLIP_MIN_SEG, max_s=config.CLIP_MAX_SEG,
         umbral=config.PUNTAJE_MINIMO, fin_real=_mmss(duracion_total),
         picos=", ".join(_mmss(p) for p in picos_seg) or "ninguno",
-        transcripcion=_transcripcion_compacta(segmentos)) + "\nFiltro editorial adicional (aplícalo a cada candidato): " + REGLAS
+        transcripcion=_transcripcion_compacta(segmentos)) + "\nFiltro editorial adicional (aplícalo a cada candidato): " + REGLAS + extra
 
 
 def con_claude(segmentos, picos_seg, duracion_total):

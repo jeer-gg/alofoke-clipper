@@ -84,6 +84,21 @@ FB_PAGINAS = _paginas()
 # IDs únicos; conservar el orden del secreto para asignar los horarios.
 FB_PAGINAS = list({str(p["id"]).strip(): p for p in reversed(FB_PAGINAS)}.values())[::-1][:4]
 
+# Cada página conserva SIEMPRE su avatar, aunque cambie el orden o se quite una página.
+# Se puede cambiar con un campo opcional en FB_PAGINAS: "avatar": "nico" | "luna" | "marco" | "mia".
+PERSONAJES = ("nico", "luna", "marco", "mia")
+AVATAR_POR_PAGINA = {
+    "106609781069815": "luna",    # Pensan2
+    "103738348001210": "marco",   # History Time
+    "1445980195268914": "mia",    # La Casa por Dentro
+}
+
+
+def avatar_de(pagina, posicion=0):
+    """Índice del avatar (retrato, nombre y voz) de una página, fijo por su id."""
+    nombre = str(pagina.get("avatar") or AVATAR_POR_PAGINA.get(str(pagina.get("id", "")).strip(), "")).strip().lower()
+    return PERSONAJES.index(nombre) if nombre in PERSONAJES else posicion % 4
+
 
 # El repositorio es público y sus registros también: GitHub oculta cada token individual.
 if os.getenv("GITHUB_ACTIONS"):

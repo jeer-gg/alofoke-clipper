@@ -73,7 +73,43 @@ def perfil(estado, pid, ahora=None):
 
 
 def prioridad(clip, ajustes):
-    return clip['puntaje'] + max(-1.5, min(1.5, sum(ajustes.get(r,0) for r in rasgos(clip))))
+    """Puntaje + lo aprendido (máx. ±1): decide entre clips de puntuación parecida, nunca salva uno flojo."""
+    return clip['puntaje'] + max(-1.0, min(1.0, sum(ajustes.get(r,0) for r in rasgos(clip))))
+
+
+def clave_cola(ajustes):
+    """Orden de la cola: primero lo aprendido de la página, luego puntuación y frescura."""
+    return lambda c: (-round(prioridad(c, ajustes), 2), -c['puntaje'], -c['creado'])
+
+
+NOMBRES = {'humor':'humor y risas','discusion':'discusiones y careos','confesion':'confesiones y secretos',
+           'romance':'romance y coqueteo','reaccion':'reacciones y sorpresas','otros':'otros momentos'}
+
+
+def pistas(estado, paginas, ahora=None):
+    """Texto breve para la IA con lo que mejor rindió en las páginas (vacío si aún no hay datos)."""
+    ahora = time.time() if ahora is None else ahora
+    temas = defaultdict(list)
+    for p in paginas:
+        ajustes, _ = perfil(estado, p['id'], ahora)
+        for k, v in ajustes.items():
+            if k.startswith('tema:'): temas[k[5:]].append(v)
+    medias = {k: sum(v)/len(v) for k, v in temas.items()}
+    buenos = [NOMBRES.get(k,k) for k, v in sorted(medias.items(), key=lambda x: -x[1]) if v > 0][:3]
+    flojos = [NOMBRES.get(k,k) for k, v in sorted(medias.items(), key=lambda x: x[1]) if v < 0][:2]
+    top, vistos = [], set()
+    for h in sorted((h for p in paginas for h in mejores(estado, p['id'], ahora, 5) if h.get('titulo')),
+                    key=lambda h: -h['plays24']):
+        if h['titulo'].lower() not in vistos and len(top) < 5:
+            vistos.add(h['titulo'].lower()); top.append(h)
+    if not (buenos or flojos or top): return ''
+    lineas = ['Lo que mejor ha funcionado en nuestras páginas (úsalo para priorizar, sin bajar el umbral ni inventar):']
+    if buenos: lineas.append('- Temas que rinden más: ' + ', '.join(buenos) + '.')
+    if flojos: lineas.append('- Temas que rinden menos (elígelos solo si son excepcionales): ' + ', '.join(flojos) + '.')
+    if top:
+        lineas.append('- Títulos con más reproducciones (imita el tipo de momento y de gancho, no copies el texto):')
+        lineas += [f'  · "{h["titulo"]}" ({h["plays24"]:,} reproducciones)' for h in top]
+    return '\n'.join(lineas)
 
 
 def mejores(estado, pid, ahora=None, limite=3):

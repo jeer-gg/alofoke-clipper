@@ -59,7 +59,7 @@ def _consulta(candidatos, recientes):
 def seleccionar(candidatos, historial, ajustes, ahora=None):
     """Una llamada por selección; fallback V9 si cualquier evaluación es inválida."""
     ahora=time.time() if ahora is None else ahora
-    base=sorted(candidatos,key=lambda c:(-c['puntaje'],-c['creado'],-aprendizaje.prioridad(c,ajustes)))
+    base=sorted(candidatos,key=aprendizaje.clave_cola(ajustes))
     if not base: return None, None
     # Limitar la carga: los 20 mejores según el criterio V9.
     grupo=base[:20]
