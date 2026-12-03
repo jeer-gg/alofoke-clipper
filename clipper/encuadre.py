@@ -1,4 +1,4 @@
-"""Encuadre por cortes: plano fijo sobre quien habla y corte seco cuando habla otro.
+"""Encuadre por hablante: corte seco entre 2 personas y paneo suave en conversaciones de grupo.
 
 Solo corta cuando hace falta: si en el plano hay una sola persona, o todas caben
 juntas, deja un plano fijo sin cortes. Nunca hace paneos ni sigue movimiento
@@ -16,7 +16,10 @@ import numpy as np
 
 PASO = 0.2          # segundos entre muestras de análisis
 MIN_PLANO = 1.6     # duración mínima de un plano antes de cortar
-VENTANA = 0.8       # habla clara necesaria para cortar a otra persona
+VENTANA = 0.8       # habla clara necesaria para cambiar a otra persona
+GRUPO = 3           # desde 3 personas en el plano: paneo suave en vez de corte
+DUR_PANEO = 0.7     # segundos que dura el paneo hacia quien habla
+ANTICIPO = 0.35     # el paneo empieza antes de que hable, para llegar a tiempo
 ANCHO_ANALISIS = 560
 
 
@@ -176,12 +179,12 @@ def _hablante(personas, idx, voz, fps, inicio):
 
 
 def plan(muestras, cortes, total, W, H, fps, ratio, voz=None):
-    """Plan de encuadre: lista de (cuadro_inicial, centro_x, ancho_recorte, alto_recorte)."""
+    """Plan: lista de (cuadro_inicial, centro_x, ancho, alto, modo); modo "corte" o "paneo"."""
     alto = H
     ancho = alto * ratio
     if ancho > W:
         ancho, alto = W, W / ratio
-    tramos, resumen = [], {'planos': 0, 'cortes_hablante': 0}
+    tramos, resumen = [], {'planos': 0, 'cortes_hablante': 0, 'paneos': 0}
     limites = sorted(set(cortes)) + [total]
     centro_prev = W / 2
     for a, b in zip(limites, limites[1:]):
@@ -192,28 +195,50 @@ def plan(muestras, cortes, total, W, H, fps, ratio, voz=None):
         personas = _personas(sub, W)
         resumen['planos'] += 1
         if not personas:
-            tramos.append((a, centro_prev))
+            tramos.append((a, centro_prev, 'corte'))
             continue
         juntos = (personas[-1]['der'] - personas[0]['izq']) <= ancho * .92
         if len(personas) == 1 or juntos:
             centro = (personas[0]['izq'] + personas[-1]['der']) / 2
-            tramos.append((a, centro))
+            tramos.append((a, centro, 'corte'))
             centro_prev = centro
             continue
-        # Varias personas que no caben juntas: plano de quien habla y corte seco al cambiar.
+        # Varias personas que no caben juntas: plano de quien habla.
+        # Con 2 personas, corte seco; con un grupo (3 o más), paneo suave que llega a tiempo.
         for p in personas:
             p['act'] = {j: p['act'].get(j, 0.0) for j in range(len(sub))}
         idx = [m['n'] for m in sub]
         elegidos = _hablante(personas, idx, voz, fps, a)
-        for cuadro, p in elegidos:
-            tramos.append((cuadro, personas[p]['cx']))
+        grupo = len(personas) >= GRUPO
+        for i, (cuadro, p) in enumerate(elegidos):
+            tramos.append((cuadro, personas[p]['cx'], 'paneo' if grupo and i else 'corte'))
             centro_prev = personas[p]['cx']
-        resumen['cortes_hablante'] += len(elegidos) - 1
+        resumen['paneos' if grupo else 'cortes_hablante'] += len(elegidos) - 1
     final = []
-    for cuadro, cx in tramos:
+    for cuadro, cx, modo in tramos:
         x = max(ancho / 2, min(W - ancho / 2, cx))
-        final.append((int(cuadro), x, ancho, alto))
+        final.append((int(cuadro), x, ancho, alto, modo))
     return final, resumen
+
+
+def centros(tramos, total, fps):
+    """Centro horizontal de cada cuadro: saltos secos en los cortes, curva suave en los paneos."""
+    c = np.zeros(total)
+    for i, t in enumerate(tramos):
+        fin = tramos[i + 1][0] if i + 1 < len(tramos) else total
+        c[t[0]:fin] = t[1]
+    for i in range(1, len(tramos)):
+        cuadro, x, _, _, modo = tramos[i]
+        if modo != 'paneo':
+            continue
+        previo = tramos[i - 1][1]
+        ini = max(tramos[i - 1][0], cuadro - int(ANTICIPO * fps))
+        fin = min(total, ini + max(2, int(DUR_PANEO * fps)),
+                  tramos[i + 1][0] if i + 1 < len(tramos) else total)
+        for n in range(ini, fin):
+            s = (n - ini) / max(1, fin - ini - 1)
+            c[n] = previo + (x - previo) * s * s * (3 - 2 * s)
+    return c
 
 
 def _renderizar_cortes(origen, salida, ancho_sal, alto_sal):
@@ -224,20 +249,20 @@ def _renderizar_cortes(origen, salida, ancho_sal, alto_sal):
         raise RuntimeError('video vacío')
     voz = _voz(origen, total, fps)
     tramos, resumen = plan(muestras, cortes, total, W, H, fps, ancho_sal / alto_sal, voz)
+    posiciones = centros(tramos, total, fps)
+    _, _, ancho, alto, _ = tramos[0]
     cap = cv2.VideoCapture(origen)
     cmd = ['ffmpeg', '-y', '-nostdin', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', 'bgr24',
            '-video_size', f'{ancho_sal}x{alto_sal}', '-framerate', f'{fps:.3f}', '-i', '-', '-an',
            '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', salida]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    n, t = 0, 0
+    n = 0
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
-            while t + 1 < len(tramos) and tramos[t + 1][0] <= n:
-                t += 1
-            _, cx, ancho, alto = tramos[t]
+            cx = posiciones[min(n, total - 1)]
             x = int(round(cx - ancho / 2))
             y = int(round((frame.shape[0] - alto) / 2))
             parte = frame[y:y + int(round(alto)), x:x + int(round(ancho))]
@@ -253,7 +278,7 @@ def _renderizar_cortes(origen, salida, ancho_sal, alto_sal):
             proc.kill()
             proc.wait()
     print(f"[encuadre] {n} cuadros {ancho_sal}x{alto_sal}; planos de cámara: {resumen['planos']}; "
-          f"cortes por hablante: {resumen['cortes_hablante']}")
+          f"cortes por hablante: {resumen['cortes_hablante']}; paneos de grupo: {resumen['paneos']}")
 
 
 def _formato(origen, detector=None):
