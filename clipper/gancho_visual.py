@@ -8,7 +8,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from . import config, editar, elegir, pantalla, seguridad_comercial
+from . import gemini_claves, config, editar, elegir, pantalla, seguridad_comercial
 
 _pausa = 0.0
 
@@ -35,7 +35,7 @@ def _consulta(video, prompt, duracion):
         parts=[{'inlineData':{'mimeType':'video/mp4','data':encoded}}, {'text':prompt}]
         for modelo in dict.fromkeys(x.removeprefix('models/') for x in [elegir._gemini_modelo_activo,config.GEMINI_MODELO,*config.GEMINI_ALTERNATIVOS] if x):
             if not re.fullmatch(r'[A-Za-z0-9._-]+',modelo): continue
-            r=requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',
+            r=gemini_claves.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',
                             headers={'x-goog-api-key':config.GEMINI_API_KEY.strip()},timeout=(10,100),allow_redirects=False,
                             json={'contents':[{'parts':parts}], 'generationConfig':{'responseMimeType':'application/json','temperature':0.2}})
             if r.status_code==404: continue

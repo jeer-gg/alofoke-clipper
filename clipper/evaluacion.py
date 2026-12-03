@@ -4,7 +4,7 @@ import math
 import re
 import time
 import unicodedata
-from . import config, aprendizaje
+from . import gemini_claves, config, aprendizaje
 
 PESOS = {'viralidad':20, 'retencion':25, 'emocion':15, 'comentarios':10, 'claridad':5}
 PESO_VISUAL = 20
@@ -42,7 +42,7 @@ def _consulta(candidatos, recientes):
         modelo=modelo.removeprefix('models/')
         if not re.fullmatch(r'[A-Za-z0-9._-]+',modelo): continue
         try:
-            r=requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',
+            r=gemini_claves.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',
                 headers={'x-goog-api-key':config.GEMINI_API_KEY.strip()}, timeout=(8,35), allow_redirects=False,
                 json={'contents':[{'parts':[{'text':prompt}]}], 'generationConfig':{'responseMimeType':'application/json'}})
             if r.status_code==404: continue

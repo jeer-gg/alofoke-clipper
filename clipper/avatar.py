@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageFont
-from . import config, editar, vestuario
+from . import gemini_claves, config, editar, vestuario
 
 FPS=24
 W,H=720,1280
@@ -16,7 +16,7 @@ def ff(*args):
 
 def consulta(modelo, partes, generation):
     if not config.GEMINI_API_KEY: raise RuntimeError('Falta GEMINI_API_KEY')
-    r=requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',headers={'x-goog-api-key':config.GEMINI_API_KEY},json={'contents':[{'parts':partes}],'generationConfig':generation},timeout=120)
+    r=gemini_claves.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',headers={'x-goog-api-key':config.GEMINI_API_KEY},json={'contents':[{'parts':partes}],'generationConfig':generation},timeout=120)
     if not r.ok: raise RuntimeError(f'Gemini {modelo}: HTTP {r.status_code}')
     return r.json()['candidates'][0]['content']['parts']
 

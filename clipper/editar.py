@@ -182,7 +182,12 @@ def editar(video, clip, segmentos, salida, ancho_fuente=1280, alto_fuente=720):
             if _congelamiento_inicial(limpio, bruto=True):
                 raise RuntimeError("la fuente todavía empieza congelada")
             visual = os.path.join(tmp, "visual.mp4")
-            encuadre.renderizar(limpio, visual)
+            if config.AVATAR_ACTIVO:
+                # Se encuadra directo al tamaño del panel superior: sin segundo recorte ni ampliación extra.
+                from .pantalla import W as ANCHO_PANEL, TOP as ALTO_PANEL
+                encuadre.renderizar(limpio, visual, ANCHO_PANEL, ALTO_PANEL)
+            else:
+                encuadre.renderizar(limpio, visual)
             filtro = "setsar=1"
             alto_video = tamano_video(visual)[1]
             crear_ass(ajustado, segmentos, ass, alto_video)

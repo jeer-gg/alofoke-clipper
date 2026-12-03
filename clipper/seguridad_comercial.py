@@ -3,7 +3,7 @@ import re
 import unicodedata
 import json
 import time
-from . import config
+from . import gemini_claves, config
 
 REGLAS = ('Descarta escenas centradas en drogas ilegales, narcotráfico, ofertas o consumo de drogas, '
           'violencia explícita, amenazas graves, sexo explícito, explotación sexual, discriminación o acoso grave, '
@@ -57,7 +57,7 @@ def revisar(clip, extra=''):
         modelo=modelo.removeprefix('models/')
         if not re.fullmatch(r'[A-Za-z0-9._-]+',modelo): continue
         try:
-            r=requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',headers={'x-goog-api-key':config.GEMINI_API_KEY.strip()},timeout=(8,35),allow_redirects=False,json={'contents':[{'parts':[{'text':prompt}]}],'generationConfig':{'responseMimeType':'application/json','temperature':0}})
+            r=gemini_claves.post(f'https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent',headers={'x-goog-api-key':config.GEMINI_API_KEY.strip()},timeout=(8,35),allow_redirects=False,json={'contents':[{'parts':[{'text':prompt}]}],'generationConfig':{'responseMimeType':'application/json','temperature':0}})
             if r.status_code==404: continue
             r.raise_for_status()
             partes=r.json()['candidates'][0]['content']['parts']

@@ -6,7 +6,7 @@ import time
 import re
 import subprocess
 
-from . import config
+from . import gemini_claves, config
 
 
 def _mmss(s):
@@ -213,7 +213,7 @@ def con_gemini(segmentos, picos_seg, duracion_total):
         for intento in range(3):
             print(f"[elegir] Gemini modelo={modelo} intento={intento + 1}/3")
             try:
-                r = requests.post(f"{_GEMINI_BASE}/{modelo}:generateContent", headers=headers,
+                r = gemini_claves.post(f"{_GEMINI_BASE}/{modelo}:generateContent", headers=headers,
                                   timeout=(10, 90), allow_redirects=False, json={
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json"}})
