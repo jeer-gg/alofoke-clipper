@@ -9,12 +9,7 @@ _GRACIA = 300
 
 
 def claves():
-    valor = config.GEMINI_API_KEY
-    # Acepta saltos reales y los escritos literalmente como \n, \r o \t.
-    valor = re.sub(r'\\[nrt]', ' ', valor)
-    for c in ('\u200b', '\u200c', '\u200d', '\ufeff', '\u2060'):
-        valor = valor.replace(c, '')
-    return list(dict.fromkeys(x for x in re.split(r'[\s,;]+', valor.strip()) if x))
+    return list(dict.fromkeys(x for x in re.split(r'[\s,;]+', config.GEMINI_API_KEY.strip()) if x))
 
 
 def _error_clave(r):
@@ -33,7 +28,7 @@ def post(url, *, headers=None, **kwargs):
     llaves = claves()
     if not llaves:
         raise RuntimeError('Falta GEMINI_API_KEY')
-    base = {k: v for k, v in (headers or {}).items() if k.lower() != 'x-goog-api-key'}
+    base = dict(headers or {})
     kwargs.setdefault('allow_redirects', False)
     ultimo = None
     ahora = time.monotonic()
@@ -45,15 +40,7 @@ def post(url, *, headers=None, **kwargs):
         r._content = b'{"error":{"status":"RESOURCE_EXHAUSTED"}}'
         return r
     for i, clave in disponibles:
-        try:
-            r = requests.post(url, headers={**base, 'x-goog-api-key': clave}, **kwargs)
-        except requests.exceptions.InvalidHeader:
-            # No propagar el mensaje de requests: puede contener la credencial.
-            r = requests.Response()
-            r.status_code = 401
-            r._content = b'{"error":{"status":"UNAUTHENTICATED"}}'
-        except requests.RequestException:
-            raise requests.RequestException('Gemini: error de transporte') from None
+        r = requests.post(url, headers={**base, 'x-goog-api-key': clave}, **kwargs)
         if not _error_clave(r):
             return r
         ultimo = r

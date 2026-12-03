@@ -182,7 +182,7 @@ class Bot:
                     editar.editar(video, clip, segmentos, salida, ancho, alto)
                     clip["base_v7"] = True
                     clip["duracion_real"] = editar.duracion(salida)
-                    clip["formato"] = "vertical" if editar.tamano_video(salida) == (1080, 1920) else "cuadrado"
+                    clip["formato"] = "vertical" if editar.tamano_video(salida) in ((1080, 1920), (1080, 1344)) else "cuadrado"
                     if clip["duracion_real"] < config.CLIP_MIN_SEG * 0.7:
                         raise RuntimeError("el clip salió demasiado corto")
                 except Exception as e:
@@ -336,16 +336,32 @@ class Bot:
             if not compatibles:
                 continue
             from clipper import evaluacion
-            clip, nota_final = evaluacion.seleccionar(compatibles, self.estado.get("historial_clips", []), ajustes)
-            veredicto = seguridad_comercial.revisar(clip, descripcion(clip))
-            if veredicto is not True:
+            clip = None
+            # Si un candidato no se puede verificar, prueba el siguiente en vez de perder el turno.
+            for _ in range(4):
+                if not compatibles:
+                    break
+                candidato, nota_final = evaluacion.seleccionar(compatibles, self.estado.get("historial_clips", []), ajustes)
+                veredicto = seguridad_comercial.revisar(candidato, descripcion(candidato))
+                if veredicto is True:
+                    clip = candidato
+                    break
+                compatibles.remove(candidato)
                 if veredicto is False:
                     print('[seguridad] candidato rechazado por revisión editorial')
-                    self.cola.remove(clip)
-                    cola.borrar(clip["nombre"] + ".mp4", clip["nombre"] + ".json")
+                    self.cola.remove(candidato)
+                    cola.borrar(candidato["nombre"] + ".mp4", candidato["nombre"] + ".json")
+                    continue
+                candidato["sin_verificar"] = candidato.get("sin_verificar", 0) + 1
+                if not str(candidato.get("transcripcion", "")).strip() or candidato["sin_verificar"] >= 6:
+                    # Sin diálogo guardado nunca podrá verificarse: se descarta para no bloquear la cola.
+                    print('[seguridad] candidato sin verificar descartado:', candidato["nombre"])
+                    self.cola.remove(candidato)
+                    cola.borrar(candidato["nombre"] + ".mp4", candidato["nombre"] + ".json")
                 else:
-                    print('[seguridad] revisión pendiente; candidato conservado sin publicar')
-                    publicar.telegram('Bot Alofoke: revisión editorial pendiente; no se publica sin verificar.', clave='seguridad_pendiente', cada_min=60)
+                    print('[seguridad] revisión no disponible; pruebo el siguiente candidato')
+            if clip is None:
+                publicar.telegram('Bot Alofoke: ningún revisor (Gemini, Codex u OpenAI) pudo verificar los clips; reintento en el próximo turno.', clave='seguridad_pendiente', cada_min=120)
                 continue
             if nota_final is not None:
                 print(f"[evaluacion] ganador: {nota_final}/100 {clip['titulo']}")
@@ -355,7 +371,7 @@ class Bot:
                 self.cola.remove(clip)
                 continue
             try:
-                if editar.tamano_video(ruta) not in ((1080, 1080), (1080, 1920)) or editar.duracion(ruta) < config.CLIP_MIN_SEG * 0.7 or editar._congelamiento_inicial(ruta):
+                if editar.tamano_video(ruta) not in ((1080, 1080), (1080, 1920), (1080, 1344)) or editar.duracion(ruta) < config.CLIP_MIN_SEG * 0.7 or editar._congelamiento_inicial(ruta):
                     raise RuntimeError("inicio congelado o clip corto en cola")
             except Exception as e:
                 print(f"[main] descarto clip de cola no validado: {clip['nombre']}: {e}")
