@@ -1,51 +1,155 @@
-"""Prioridad de claves Gemini compartida por todos los módulos del proceso."""
+"""Gestión central de Gemini: prioridad, pausas y avisos sin credenciales."""
 import re
 import time
+import random
+import threading
+import math
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 import requests
 from . import config
 
+INTERVALO = 60
+CAMBIO_MIN = 180
+CAMBIO_MAX = 300
+AVISO_REPETIDO = 1800
 _pausas = {}
-_GRACIA = 300
+_fallos = {}
+_avisados = {}
+_ultimo = None
+_ultimo_fin = None
+_ultima_clave = None
+_lock = threading.RLock()
 
 
 def claves():
-    return list(dict.fromkeys(x for x in re.split(r'[\s,;]+', config.GEMINI_API_KEY.strip()) if x))
+    raw = re.sub(r'\\[nrt]', ' ', config.GEMINI_API_KEY)
+    raw = raw.translate(dict.fromkeys(map(ord, '\ufeff\u200b\u200c\u200d\u2060')))
+    return list(dict.fromkeys(v for x in re.split(r'[\s,;]+', raw)
+                              if (v := x.strip('"\'[]'))))
 
 
-def _error_clave(r):
-    if r.status_code in (401, 403, 429):
-        return True
-    if r.status_code == 400:
-        try:
-            error = r.json().get('error', {})
-            return any(isinstance(d, dict) and d.get('reason') in ('API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED') for d in error.get('details', []))
-        except (ValueError, AttributeError, TypeError):
-            return False
-    return False
+def _datos(r):
+    try:
+        d = r.json()
+        return d.get('error', {}) if isinstance(d, dict) else {}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+def _motivo(r):
+    cuerpo = str(_datos(r)).lower()
+    c = r.status_code
+    if any(s in cuerpo for s in ('api_key_invalid', 'api_key_expired', 'api_key_service_blocked', 'api key not valid', 'invalid api key')):
+        return 'credencial inválida'
+    if any(s in cuerpo for s in ('billing_disabled', 'billing_not_enabled', 'enable billing', 'billing is not enabled')):
+        return 'facturación no habilitada'
+    if c == 429:
+        if any(s in cuerpo for s in ('perday','per_day','per day','daily quota','daily limit','requestsperday','tokensperday')):
+            return 'cuota diaria'
+        if any(s in cuerpo for s in ('spend cap','spend rate','spend_cap','insufficient balance','billing limit')):
+            return 'límite de gasto'
+        if any(s in cuerpo for s in ('perminute','per_minute','per minute','rpm','tpm')):
+            return 'cuota por minuto'
+        return 'cuota o límite no especificado'
+    return {401:'autenticación rechazada',403:'acceso denegado',400:'solicitud inválida',404:'modelo no disponible'}.get(c, 'fallo temporal del servicio' if c >= 500 else 'solicitud rechazada')
+
+
+def _espera(r, motivo, n):
+    valores = []
+    h = getattr(r, 'headers', {}).get('Retry-After')
+    if isinstance(h, str):
+        try: valores.append(float(h))
+        except ValueError:
+            try: valores.append((parsedate_to_datetime(h)-datetime.now(timezone.utc)).total_seconds())
+            except (ValueError, TypeError, OverflowError): pass
+    d = _datos(r)
+    if isinstance(d, dict):
+        for item in d.get('details', []) or []:
+            if not isinstance(item, dict): continue
+            v = item.get('retryDelay', '')
+            if isinstance(v, str) and re.fullmatch(r'\d+(?:\.\d+)?s',v): valores.append(float(v[:-1]))
+    minimo = max((x for x in valores if math.isfinite(x) and x >= 0), default=0)
+    if motivo == 'cuota diaria':
+        ahora = datetime.now(ZoneInfo('America/Los_Angeles'))
+        manana = (ahora+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+        return max(minimo, (manana.astimezone(timezone.utc)-ahora.astimezone(timezone.utc)).total_seconds()+5)
+    base = 3600 if r.status_code in (400,401,403) else 600 if motivo == 'límite de gasto' else min(900,60*2**min(n-1,4))
+    return max(minimo,base)+random.uniform(2,8)
+
+
+def _respuesta(c):
+    r = requests.Response(); r.status_code = c
+    r._content = b'{"error":{"status":"RESOURCE_EXHAUSTED"}}' if c == 429 else b'{"error":{"status":"UNAVAILABLE"}}'
+    return r
+
+
+def _aviso(modelo, estado):
+    # Firma estable: no incluye segundos restantes ni la distinción en espera.
+    firma = (modelo, tuple(estado))
+    ahora = time.monotonic()
+    if ahora - _avisados.get(firma, -math.inf) < AVISO_REPETIDO: return
+    _avisados[firma] = ahora
+    texto = '[Alofoke] Gemini (' + modelo + '): ' + '; '.join(estado)
+    print(texto, flush=True)
+    try:
+        from . import publicar
+        publicar.telegram(texto, clave='gemini-diagnostico', cada_min=30)
+    except Exception:
+        print('[Gemini] No se pudo enviar el diagnóstico', flush=True)
+
+
+def _enviar(url, clave, base, kwargs):
+    global _ultimo, _ultimo_fin, _ultima_clave
+    if _ultimo is not None:
+        objetivo = _ultimo + INTERVALO
+        if clave != _ultima_clave:
+            objetivo = max(objetivo, _ultimo_fin + random.randint(CAMBIO_MIN,CAMBIO_MAX))
+        demora = objetivo-time.monotonic()
+        if demora > 0: time.sleep(demora)
+    _ultimo = time.monotonic(); _ultima_clave = clave
+    try:
+        return requests.post(url, headers={**base,'x-goog-api-key':clave}, **kwargs)
+    except requests.RequestException as e:
+        # No propagar mensajes que puedan contener cabeceras o credenciales.
+        raise requests.RequestException('Gemini: error de conexión ('+type(e).__name__+')') from None
+    finally:
+        _ultimo_fin = time.monotonic()
 
 
 def post(url, *, headers=None, **kwargs):
-    llaves = claves()
-    if not llaves:
-        raise RuntimeError('Falta GEMINI_API_KEY')
-    base = dict(headers or {})
-    kwargs.setdefault('allow_redirects', False)
-    ultimo = None
-    ahora = time.monotonic()
-    disponibles = [(i, k) for i, k in enumerate(llaves, 1) if _pausas.get(k, 0) <= ahora]
-    if not disponibles:
-        # Devolver un estado de cuota sin llamar a una clave aún en pausa.
-        r = requests.Response()
-        r.status_code = 429
-        r._content = b'{"error":{"status":"RESOURCE_EXHAUSTED"}}'
-        return r
-    for i, clave in disponibles:
-        r = requests.post(url, headers={**base, 'x-goog-api-key': clave}, **kwargs)
-        if not _error_clave(r):
-            return r
-        ultimo = r
-        # Con una sola clave se conserva el comportamiento original.
-        if len(llaves) > 1:
-            _pausas[clave] = time.monotonic() + _GRACIA
-            print(f'[Gemini] clave {i}/{len(llaves)} en pausa (HTTP {r.status_code}); probando respaldo si disponible')
-    return ultimo
+    with _lock:
+        llaves = claves()
+        if not llaves: raise RuntimeError('Falta GEMINI_API_KEY')
+        base = {k:v for k,v in (headers or {}).items() if k.lower() != 'x-goog-api-key'}
+        kwargs['allow_redirects'] = False
+        modelo = url.rsplit('/',1)[-1].split(':')[0]
+        estados = []; ultimo = None
+        for i, clave in enumerate(llaves,1):
+            ident = (clave, modelo)
+            bloqueo = _pausas.get(ident)
+            if bloqueo and bloqueo[0] > time.monotonic():
+                estados.append(f'Clave {i}: {bloqueo[1]}'); continue
+            r = _enviar(url, clave, base, kwargs)
+            c = r.status_code
+            if 200 <= c < 300:
+                _pausas.pop(ident,None); _fallos.pop(ident,None)
+                if estados: _aviso(modelo, estados+[f'Clave {i}: conexión exitosa'])
+                return r
+            motivo = _motivo(r)
+            if c in (500,502,503,504):
+                # El módulo solicitante puede reintentar el mismo modelo; no rotar por caída del servidor.
+                n = _fallos.get(ident,0)+1; _fallos[ident]=n
+                espera = _espera(r,motivo,n)
+                global _ultimo
+                _ultimo = max(_ultimo, time.monotonic()+espera-INTERVALO)
+                return r
+            if c not in (401,403,429) and motivo not in ('credencial inválida','facturación no habilitada'):
+                return r
+            n = _fallos.get(ident,0)+1; _fallos[ident]=n
+            etiqueta = f'{motivo} (HTTP {c})'
+            _pausas[ident] = (time.monotonic()+_espera(r,motivo,n), etiqueta)
+            estados.append(f'Clave {i}: {etiqueta}'); ultimo = r
+        _aviso(modelo, estados+['Ninguna clave disponible'])
+        return ultimo if ultimo is not None else _respuesta(429)
