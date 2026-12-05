@@ -1,5 +1,6 @@
 """Gestión central de Gemini: prioridad, pausas y avisos sin credenciales."""
 import re
+import hashlib
 import time
 import random
 import threading
@@ -21,6 +22,22 @@ _ultimo = None
 _ultimo_fin = None
 _ultima_clave = None
 _lock = threading.RLock()
+_memoria = {}
+
+def vincular_estado(estado):
+    global _memoria
+    _memoria = estado.setdefault('gemini_estado_v2', {})
+    vigentes = {_huella(k) for k in claves()}
+    invalidas = _memoria.setdefault('invalidas', {})
+    pausas = _memoria.setdefault('pausas', {})
+    for k in list(pausas):
+        if k.split(':',1)[0] not in vigentes or pausas[k][0] <= time.time(): pausas.pop(k)
+    for k in list(invalidas):
+        if k not in vigentes: invalidas.pop(k)
+
+def _huella(clave):
+    return hashlib.sha256(clave.encode()).hexdigest()
+
 
 
 def claves():
@@ -45,6 +62,7 @@ def _motivo(r):
         return 'credencial inválida'
     if any(s in cuerpo for s in ('billing_disabled', 'billing_not_enabled', 'enable billing', 'billing is not enabled')):
         return 'facturación no habilitada'
+    if c == 401: return 'credencial inválida'
     if c == 429:
         if any(s in cuerpo for s in ('perday','per_day','per day','daily quota','daily limit','requestsperday','tokensperday')):
             return 'cuota diaria'
@@ -88,14 +106,14 @@ def _respuesta(c):
 def _aviso(modelo, estado):
     # Firma estable: no incluye segundos restantes ni la distinción en espera.
     firma = (modelo, tuple(estado))
-    ahora = time.monotonic()
-    if ahora - _avisados.get(firma, -math.inf) < AVISO_REPETIDO: return
-    _avisados[firma] = ahora
+    if _avisados.get(modelo) == firma or _memoria.setdefault('avisos', {}).get(modelo) == list(estado): return
+    _avisados[modelo] = firma
+    _memoria['avisos'][modelo] = list(estado)
     texto = '[Alofoke] Gemini (' + modelo + '): ' + '; '.join(estado)
     print(texto, flush=True)
     try:
         from . import publicar
-        publicar.telegram(texto, clave='gemini-diagnostico', cada_min=30)
+        publicar.telegram(texto)
     except Exception:
         print('[Gemini] No se pudo enviar el diagnóstico', flush=True)
 
@@ -128,14 +146,22 @@ def post(url, *, headers=None, **kwargs):
         estados = []; ultimo = None
         for i, clave in enumerate(llaves,1):
             ident = (clave, modelo)
+            huella = _huella(clave)
+            if huella in _memoria.setdefault('invalidas', {}):
+                estados.append(f'Clave {i}: credencial inválida (HTTP 401 o clave rechazada)'); continue
+            persistidas = _memoria.setdefault('pausas', {})
+            id_persistente = huella + ':' + modelo
+            guardado = persistidas.get(id_persistente)
+            if ident not in _pausas and guardado and guardado[0] > time.time():
+                estados.append(f'Clave {i}: {guardado[1]}'); continue
             bloqueo = _pausas.get(ident)
             if bloqueo and bloqueo[0] > time.monotonic():
                 estados.append(f'Clave {i}: {bloqueo[1]}'); continue
             r = _enviar(url, clave, base, kwargs)
             c = r.status_code
             if 200 <= c < 300:
-                _pausas.pop(ident,None); _fallos.pop(ident,None)
-                if estados: _aviso(modelo, estados+[f'Clave {i}: conexión exitosa'])
+                _pausas.pop(ident,None); _fallos.pop(ident,None); persistidas.pop(id_persistente,None)
+                if estados or modelo in _memoria.setdefault('avisos', {}): _aviso(modelo, estados+[f'Clave {i}: conexión exitosa'])
                 return r
             motivo = _motivo(r)
             if c in (500,502,503,504):
@@ -147,9 +173,16 @@ def post(url, *, headers=None, **kwargs):
                 return r
             if c not in (401,403,429) and motivo not in ('credencial inválida','facturación no habilitada'):
                 return r
+            if c == 401 or motivo == 'credencial inválida':
+                _memoria['invalidas'][huella] = True
+                estados.append(f'Clave {i}: credencial inválida (HTTP 401 o clave rechazada)')
+                ultimo = r
+                continue
             n = _fallos.get(ident,0)+1; _fallos[ident]=n
             etiqueta = f'{motivo} (HTTP {c})'
-            _pausas[ident] = (time.monotonic()+_espera(r,motivo,n), etiqueta)
+            espera = _espera(r,motivo,n)
+            _pausas[ident] = (time.monotonic()+espera, etiqueta)
+            persistidas[id_persistente] = [time.time()+espera, etiqueta]
             estados.append(f'Clave {i}: {etiqueta}'); ultimo = r
         _aviso(modelo, estados+['Ninguna clave disponible'])
         return ultimo if ultimo is not None else _respuesta(429)

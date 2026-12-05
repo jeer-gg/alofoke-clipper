@@ -15,7 +15,7 @@ def valid(text='{"clips": []}'):
 
 class GeminiTests(unittest.TestCase):
     def setUp(self):
-        for name, value in [("_pausas", {}), ("_fallos", {}), ("_avisados", {}), ("_ultimo", None), ("_ultimo_fin", None), ("_ultima_clave", None)]:
+        for name, value in [("_memoria", {}), ("_pausas", {}), ("_fallos", {}), ("_avisados", {}), ("_ultimo", None), ("_ultimo_fin", None), ("_ultima_clave", None)]:
             p = patch.object(g, name, value); p.start(); self.addCleanup(p.stop)
         p = patch.object(g.time, "sleep"); p.start(); self.addCleanup(p.stop)
         elegir._gemini_modelo_activo = None

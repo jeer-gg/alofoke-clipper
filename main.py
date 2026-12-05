@@ -69,6 +69,8 @@ class Bot:
         else:
             cola.preparar()
             self.estado, self.cola = cola.descargar(COLA_DIR)
+        from clipper import gemini_claves
+        gemini_claves.vincular_estado(self.estado)
         self.estado.pop("publicaciones", None)  # formato viejo (una sola página)
         self.producidos = 0
         self.sin_clips_seguidos = 0
@@ -278,7 +280,13 @@ class Bot:
             shutil.copyfile(ruta, salida)
             return
         from clipper import avatar, gancho_visual
-        adelanto = gancho_visual.proponer(ruta, clip)
+        try:
+            adelanto = gancho_visual.proponer(ruta, clip)
+        except avatar.ContenidoNoApto:
+            raise
+        except Exception as e:
+            print('[avatar] adelanto no disponible:', type(e).__name__)
+            adelanto = None
         opciones = {"adelanto": adelanto} if adelanto else {}
         try:
             g = avatar.guion(clip, video=ruta, indice=indice)
@@ -296,7 +304,7 @@ class Bot:
             avatar.combinar(ruta, g, salida, indice, titulo=clip['titulo'], **opciones)
         except Exception as e:
             print(f"[avatar] render de voz fallido; intento silencioso: {type(e).__name__}")
-            avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'], **opciones)
+            avatar.combinar(ruta, None, salida, indice, titulo=clip['titulo'])
 
     def _subtitular_final(self, final, clip):
         if not config.AVATAR_ACTIVO:
@@ -353,15 +361,15 @@ class Bot:
                     cola.borrar(candidato["nombre"] + ".mp4", candidato["nombre"] + ".json")
                     continue
                 candidato["sin_verificar"] = candidato.get("sin_verificar", 0) + 1
-                if not str(candidato.get("transcripcion", "")).strip() or candidato["sin_verificar"] >= 6:
-                    # Sin diálogo guardado nunca podrá verificarse: se descarta para no bloquear la cola.
+                if not str(candidato.get("transcripcion", "")).strip():
+                    # Sin diálogo guardado no se puede verificar; no descartar por fallos de proveedores.
                     print('[seguridad] candidato sin verificar descartado:', candidato["nombre"])
                     self.cola.remove(candidato)
                     cola.borrar(candidato["nombre"] + ".mp4", candidato["nombre"] + ".json")
                 else:
                     print('[seguridad] revisión no disponible; pruebo el siguiente candidato')
             if clip is None:
-                publicar.telegram('Bot Alofoke: ningún revisor (Gemini, Codex u OpenAI) pudo verificar los clips; reintento en el próximo turno.', clave='seguridad_pendiente', cada_min=120)
+                publicar.telegram('Bot Alofoke: revisión pendiente. '+seguridad_comercial.diagnostico(), clave='seguridad_pendiente', cada_min=120)
                 continue
             if nota_final is not None:
                 print(f"[evaluacion] ganador: {nota_final}/100 {clip['titulo']}")
@@ -391,7 +399,9 @@ class Bot:
                 indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
                 final = os.path.join(TRABAJO, clip["nombre"] + f"-final-{indice}.mp4")
                 try:
+                    etapa = "composición del avatar"
                     self._componer(ruta, clip, final, config.avatar_de(pagina, indice))
+                    etapa = "subtítulos y revisión del audio final"
                     self._subtitular_final(final, clip)
                 except avatar.ContenidoNoApto:
                     print("[avatar] candidato rechazado por seguridad")
@@ -400,7 +410,7 @@ class Bot:
                     continue
                 except Exception as e:
                     print(f"[avatar] no se pudo componer; candidato conservado: {type(e).__name__}")
-                    publicar.telegram("Bot Alofoke: fallo de edición del avatar; clip conservado en cola.", clave="render_avatar", cada_min=30)
+                    publicar.telegram(f"Bot Alofoke: fallo en {etapa} ({type(e).__name__}); clip conservado en cola. " + (seguridad_comercial.diagnostico() if etapa.startswith("subtítulos") else "Revisar Actions."), clave="render_avatar", cada_min=120)
                     continue
                 # Reserva persistente antes de enviar: ante un resultado ambiguo no duplicar.
                 indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
