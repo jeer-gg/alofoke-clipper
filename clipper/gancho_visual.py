@@ -71,7 +71,10 @@ def ampliar(video, segmentos, originales, duracion):
         'Si no hay evidencia suficiente, omite la nota. Además propone hasta dos escenas nuevas de alto impacto visual, '
         'incluidas reacciones sin palabras dentro de una escena con diálogo verificable. Conserva el inicio causal y remate completos; '
         f'duración entre {config.CLIP_MIN_SEG} y {config.CLIP_MAX_SEG} segundos, puntaje entero de al menos {config.PUNTAJE_MINIMO}. '
-        'No inventes diálogo. Marcas en segundos del video, no en tiempo real. Devuelve JSON '
+        'No inventes diálogo. Marcas en segundos del video, no en tiempo real. '
+        'No propongas bailes, coreografías, entradas, desfiles ni actividades de producción sin conflicto. '
+        'El título va en MAYÚSCULAS, con el nombre de un participante dicho en la transcripción y un conflicto, secreto o reclamo; '
+        'nunca títulos genéricos como "INTERACCIÓN DINÁMICA EN EL GRUPO" o "COREOGRAFÍA GRUPAL". Devuelve JSON '
         '{"notas":[{"id":0,"impacto_visual":8,"evidencia":"gesto observado"}],'
         '"clips":[{"inicio":0,"fin":30,"titulo":"...","descripcion":"...","puntaje":8,"impacto_visual":9,"evidencia":"gesto observado"}]}. '
         'Si no hay escenas nuevas devuelve clips vacío. Candidatos existentes: '+json.dumps(datos,ensure_ascii=False)+

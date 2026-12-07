@@ -34,7 +34,7 @@ class GeminiTests(unittest.TestCase):
 
     @patch('requests.post')
     def test_valid_clip(self, post):
-        post.return_value = valid('{"clips":[{"inicio":"00:10","fin":"00:45","titulo":"UN MOMENTO","descripcion":"Contexto","puntaje":8}]}')
+        post.return_value = valid('{"clips":[{"inicio":"00:10","fin":"00:45","titulo":"SUPREMO LE RECLAMA A MANUEL","descripcion":"Contexto","puntaje":8}]}')
         self.assertEqual(self.call()[0]['puntaje'], 8)
 
     @patch('requests.post')

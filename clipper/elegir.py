@@ -45,6 +45,8 @@ llevar algo NUEVO que el espectador no obtiene solo mirando: contexto, contradic
 - "titulo": gancho corto en MAYÚSCULAS (máx. 8 palabras), estilo farándula dominicana, sin emojis, \
 sin inventar cosas que no se dicen. Usa los nombres o apodos que se mencionan. Que plantee lo que está en \
 juego o la contradicción, no que describa la escena ("JURÓ QUE NO LA NOMINABA Y MIRA" sí; "HABLAN EN LA COCINA" no).
+- PROHIBIDOS los títulos genéricos que solo describen la escena: nada de "INTERACCIÓN", "DINÁMICA", "MOMENTO", "ESCENA", "AMBIENTE", "CONVIVENCIA", "ACTIVIDAD", "COREOGRAFÍA", "DESFILE", "BAILE" ni "EN EL GRUPO". El título lleva el nombre o apodo de al menos un participante cuando se dice en la transcripción, y un conflicto, secreto, reclamo o pregunta con algo en juego ("SUPREMO LE RECLAMA A MANUEL POR PEDIRLE HUMILDAD" sí; "INTERACCIÓN DINÁMICA EN EL GRUPO" no). Si no puedes escribir un título así, ese momento no sirve: descártalo.
+- Descarta bailes, coreografías, entradas, desfiles, juegos o actividades de producción, a menos que dentro haya un conflicto, una confesión o una reacción con nombre propio que se entienda sola.
 - "contexto": UNA frase (máx. 20 palabras) con un dato concreto de OTRA parte de esta transcripción, fuera del \
 clip, que explique por qué importa el momento o lo contradiga (qué pasó antes, qué había dicho esa persona, \
 a quién afecta). Cita la marca mm:ss de donde sale. Si no existe un dato así, déjalo vacío: nunca lo inventes.
@@ -75,6 +77,15 @@ def _a_segundos(valor):
     return total
 
 
+GENERICOS = re.compile(r"\b(?:interacci\w*|din[aá]mic\w*|momentos?|escenas?|ambiente|convivencia|actividad\w*|"
+                       r"coreograf\w*|desfiles?|bailes?|bailan|grupal|en el grupo)\b", re.I)
+
+
+def titulo_generico(titulo):
+    """True si el título solo describe la escena (los que menos vistas logran)."""
+    return bool(GENERICOS.search(str(titulo)))
+
+
 def parsear(texto, duracion_total):
     """None = respuesta inválida; [] = decisión válida de no crear clips."""
     try:
@@ -86,7 +97,7 @@ def parsear(texto, duracion_total):
         return None
     if not isinstance(datos, dict) or not isinstance(datos.get("clips"), list):
         return None
-    clips = []
+    clips, genericos = [], 0
     candidatos = datos["clips"]
     print(f"[elegir] candidatos recibidos: {len(candidatos)}")
     for i, c in enumerate(candidatos, 1):
@@ -104,11 +115,14 @@ def parsear(texto, duracion_total):
                 motivo = "puntaje fuera de rango"
             elif not isinstance(titulo, str) or not titulo.strip() or not isinstance(descripcion, str):
                 motivo = "titulo o descripcion invalidos"
+            elif titulo_generico(titulo):
+                motivo = f"titulo generico sin conflicto: {titulo.strip()[:60]}"
             elif not config.CLIP_MIN_SEG <= fin - ini <= config.CLIP_MAX_SEG:
                 motivo = f"duracion {fin-ini:.1f}s fuera del rango"
         except (KeyError, ValueError, TypeError, OverflowError):
             motivo = "campos faltantes o invalidos"
         if motivo:
+            genericos += motivo.startswith("titulo generico")
             print(f"[elegir] candidato {i} descartado: {motivo}")
             continue
         clips.append({"inicio": ini, "fin": fin, "titulo": titulo.strip()[:80],
@@ -119,7 +133,8 @@ def parsear(texto, duracion_total):
         print("[elegir] la IA devolvio una lista vacia")
     elif not clips:
         print("[elegir] todos los candidatos fallaron la validacion")
-    return clips if clips or not candidatos else None
+    # Descartar por título genérico es una decisión editorial válida, no una respuesta rota.
+    return clips if clips or not candidatos or genericos == len(candidatos) else None
 
 
 PISTAS = ""  # lo aprendido de las páginas; main.py lo actualiza antes de cada análisis
