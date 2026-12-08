@@ -52,6 +52,7 @@ clip, que explique por qué importa el momento o lo contradiga (qué pasó antes
 a quién afecta). Cita la marca mm:ss de donde sale. Si no existe un dato así, déjalo vacío: nunca lo inventes.
 - Prefiere momentos que enganchen en los primeros 2 segundos (una frase fuerte, una pregunta, una reacción) \
 y que se entiendan completos en 25 a 40 segundos.
+- Cuando una conversación tiene desarrollo completo (una discusión que escala, una confesión larga, un chisme con remate), propón también clips de 55 a 70 segundos: van a TikTok, donde los videos de más de 1 minuto rinden más. Si el material lo permite, que al menos uno de cada tres clips sea así; nunca alargues con relleno.
 - "gancho_blanco": contexto concreto, máximo 5 palabras. "gancho_amarillo": pregunta o frase de curiosidad, máximo 5 palabras. Ambos fieles a la transcripción; no inventes citas, hechos ni presentes acusaciones como hechos verificados.
 - "descripcion": 1 o 2 frases que aporten el contexto o lo que está en juego (usa el dato de "contexto" si \
 existe) y una pregunta para que la gente comente. No describas el video ("en este clip vemos...", "mira cómo..."). Sin emojis.

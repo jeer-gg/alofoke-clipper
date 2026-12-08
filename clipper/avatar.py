@@ -169,19 +169,19 @@ def combinar(original,g,salida,indice=0,audio_prueba=None,fecha=None,excepcional
     if dur < 1: raise RuntimeError('Clip vacío')
     with tempfile.TemporaryDirectory(prefix='avatar-') as tmp:
         tmp=Path(tmp)
-        limite=60
-        if dur>limite+.05: raise DuracionInvalida('Fuente supera 60 segundos')
+        limite=90  # Facebook acepta Reels de hasta 90 s; TikTok necesita más de 60 s para pagar
+        if dur>limite+.05: raise DuracionInvalida('Fuente supera 90 segundos')
         audios={}
         claves=[]
         total=dur
         for k in ('opinion',):
-            if not g or not g.get(k) or total>=59.5: continue
+            if not g or not g.get(k) or total>=89.5: continue
             wav=tmp/(k+'.wav')
             try:
                 if audio_prueba: shutil.copyfile(audio_prueba,wav)
                 else: voz(g[k],wav,indice,g['emocion'])
                 d=editar.duracion(str(wav))
-                if d>0 and total+d <= min(59.5,max(40,dur+10)):
+                if d>0 and total+d <= min(89.5,max(40,dur+12)):
                     audios[k]=wav; claves.append(k); total+=d
             except Exception as e:
                 print('[avatar] voz omitida:',type(e).__name__)

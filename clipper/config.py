@@ -35,7 +35,7 @@ WHISPER_MODELO = _str("WHISPER_MODELO", "small")  # tiny | base | small
 
 # --- Clips ---
 CLIP_MIN_SEG = _int("CLIP_MIN_SEG", 25)
-CLIP_MAX_SEG = 60
+CLIP_MAX_SEG = 75  # los de 55-75 s van a TikTok (más de 1 minuto con el avatar)
 GANCHO_VISUAL = _str("GANCHO_VISUAL", "1") == "1"
 CLIPS_POR_SEGMENTO = _int("CLIPS_POR_SEGMENTO", 5)  # máximo de clips por cada pedazo
 PUNTAJE_MINIMO = max(8, min(10, _int("PUNTAJE_MINIMO", 8)))         # 1-10; debajo de esto no se publica

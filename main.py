@@ -318,9 +318,86 @@ class Bot:
             if os.path.exists(temporal):
                 os.remove(temporal)
 
+    def intentar_tiktok(self):
+        """TikTok por Zernio: solo clips de más de 1 minuto, 5 al día por cuenta, cada clip a una sola cuenta."""
+        from clipper import tiktok, avatar
+        if not tiktok.activo():
+            return
+        for i, cuenta in enumerate(tiktok.CUENTAS):
+            if not tiktok.puede_publicar(self.estado, cuenta):
+                continue
+            self.podar_cola()
+            lista = sorted(tiktok.candidatos(self.cola, self.estado), key=lambda c: (-c["puntaje"], -c["creado"]))
+            for clip in lista[:3]:
+                if seguridad_comercial.motivo(clip, descripcion(clip)) or seguridad_comercial.revisar(clip, descripcion(clip)) is not True:
+                    print(f"[tiktok] sin verificación editorial: {clip['nombre']}")
+                    continue
+                ruta = clip.get("ruta") if clip.get("ruta") and os.path.exists(clip["ruta"]) else \
+                    cola.bajar_video(clip["nombre"] + ".mp4", COLA_DIR)
+                if not ruta:
+                    continue
+                final = os.path.join(TRABAJO, clip["nombre"] + f"-tiktok-{i}.mp4")
+                try:
+                    self._componer(ruta, clip, final, config.avatar_de(cuenta, i))
+                    self._subtitular_final(final, clip)
+                except avatar.ContenidoNoApto:
+                    print("[tiktok] candidato rechazado por seguridad")
+                    tiktok.usados(self.estado).append(clip["nombre"])
+                    continue
+                except Exception as e:
+                    print(f"[tiktok] no se pudo componer: {type(e).__name__}")
+                    continue
+                duracion = editar.duracion(final)
+                if duracion < tiktok.DURACION_MIN:
+                    print(f"[tiktok] {clip['nombre']} dura {duracion:.1f}s; TikTok necesita más de 1 minuto")
+                    self.estado.setdefault("tiktok_cortos", []).append(clip["nombre"])
+                    self.estado["tiktok_cortos"] = self.estado["tiktok_cortos"][-300:]
+                    os.remove(final)
+                    continue
+                datos = self.estado["tiktok"][cuenta["id"]]
+                usados = tiktok.usados(self.estado)
+                # Reserva antes de enviar: si el resultado es dudoso, no se duplica.
+                datos["publicaciones"].append(time.time())
+                usados.append(clip["nombre"])
+                del usados[:-500]
+                self._guardar_estado()
+                try:
+                    import tempfile
+                    with tempfile.TemporaryDirectory() as tmp:
+                        marcado = os.path.join(tmp, "tiktok.mp4")
+                        editar.marcar_pagina(final, marcado, cuenta["nombre"])
+                        post_id, estado_tt = tiktok.publicar(marcado, descripcion(clip), cuenta)
+                except tiktok.ErrorZernio as e:
+                    # Zernio respondió con un error claro: no se publicó, se libera la reserva.
+                    datos["publicaciones"].pop()
+                    usados.remove(clip["nombre"])
+                    datos["reintentar_desde"] = time.time() + 30 * 60
+                    self._guardar_estado()
+                    print(f"[tiktok] error en {cuenta['nombre']}: {e}")
+                    publicar.telegram(f"Bot Alofoke: error al subir a TikTok ({cuenta['nombre']}): {e}",
+                                      clave=f"tiktok_{cuenta['id']}", cada_min=60)
+                    break
+                except Exception as e:
+                    datos["reintentar_desde"] = time.time() + 30 * 60
+                    self._guardar_estado()
+                    print(f"[tiktok] fallo de red en {cuenta['nombre']}: {type(e).__name__}")
+                    break
+                n = len(datos["publicaciones"])
+                aviso = (f"TikTok ({estado_tt}) en {cuenta['nombre']} ({n}/{tiktok.MAX_POR_DIA} en 24 h, "
+                         f"{duracion:.0f}s, puntaje {clip['puntaje']}): {clip['titulo']} [{post_id}]")
+                print("[main]", aviso)
+                publicar.telegram(aviso, final)
+                if os.path.exists(final):
+                    os.remove(final)
+                break
+
     def intentar_publicar(self):
         if config.MODO_PRUEBA or not config.ACTIVAR_PUBLICACION:
             return
+        try:
+            self.intentar_tiktok()
+        except Exception as e:
+            print(f"[tiktok] error inesperado (Facebook sigue): {type(e).__name__}: {e}")
         # Recorre las páginas: a cada una le toca el mejor clip que quede (nunca el mismo).
         for pagina in config.FB_PAGINAS:
             if not self.cola or not self.puede_publicar(pagina):
@@ -330,7 +407,8 @@ class Bot:
                 return
             ajustes, _ = aprendizaje.perfil(self.estado, pagina["id"])
             self.cola.sort(key=aprendizaje.clave_cola(ajustes))
-            compatibles = [c for c in self.cola if c.get("base_v7") and c.get("sin_gancho_superior") == bool(config.AVATAR_ACTIVO)]
+            compatibles = [c for c in self.cola if c.get("base_v7") and c.get("sin_gancho_superior") == bool(config.AVATAR_ACTIVO)
+                           and not c.get("solo_tiktok") and float(c.get("duracion_real") or 0) <= 75]
             if not compatibles:
                 print("[main] cola anterior conservada; esperando candidatos compatibles")
                 continue
@@ -411,6 +489,11 @@ class Bot:
                 except Exception as e:
                     print(f"[avatar] no se pudo componer; candidato conservado: {type(e).__name__}")
                     publicar.telegram(f"Bot Alofoke: fallo en {etapa} ({type(e).__name__}); clip conservado en cola. " + (seguridad_comercial.diagnostico() if etapa.startswith("subtítulos") else "Revisar Actions."), clave="render_avatar", cada_min=120)
+                    continue
+                if editar.duracion(final) > 89.5:
+                    print(f"[main] {clip['nombre']} pasa de 90 s: Facebook no lo acepta; queda para TikTok")
+                    clip["solo_tiktok"] = True
+                    os.remove(final)
                     continue
                 # Reserva persistente antes de enviar: ante un resultado ambiguo no duplicar.
                 indice = next(i for i, pg in enumerate(config.FB_PAGINAS) if pg["id"] == pagina["id"])
